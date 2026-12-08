@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -72,7 +72,8 @@ Implemented:
 - Agent Core with a local Ollama provider (`qwen3.5:4b` by default, explicit `think`, `num_ctx`, `temperature`, `seed`, token usage).
 - Streamlit dashboard with snapshot charts and a chat panel, and the **Memory Map** page `app/pages/memory.py` (decision D7, read-only `mode=ro`): incident list with search / filters, graph (Graphviz DOT rendered by Streamlit's built-in WebAssembly Graphviz), Replay over `memory_events` with the statuses of each moment, details, cross-incident hypothesis search. Graph code: `app/memory/map/` (`reader`, `graph`, `dot`, `style`); export `main.py memory graph <incident> --out .svg|.png|.dot` (needs the `dot` program for svg/png).
 - Dataset collection, sanitization, and validation utilities.
-- Dependencies pinned in `requirements.txt` / `requirements-dev.txt`; README.
+- Dependencies pinned in `requirements.txt` / `requirements-dev.txt` / `requirements-desktop.txt` (pywebview 6.2.1 + PySide6 6.12.0); README.
+- Desktop app `python -m app.desktop`: native window "JULI" (pywebview, Qt backend) that runs the dashboard as a background process on 127.0.0.1 (`app/desktop/server.py`, no GUI imports) and stops it when the window closes; single instance; menu entry via `deploy/desktop/install.sh` (user-level); icon `assets/icons/juli.svg` (temporary, replaceable as one file). UI-free Memory Map view logic lives in `app/memory/map/views.py`.
 - Memory step M1 (`docs/MEMORY_DATA_MODEL_v1.md`, `app/memory/`): schema version 2 (nine tables, automatic pre-migration backup), dataclass models, and a repository that enforces invariants 1–7 as guards (allowed transitions, actor rights, evidence conditions) and journals every change in `memory_events`.
 - Memory step M2: `main.py incident open / start / list / show / close / reopen` (actor `user`, host context collected automatically).
 - Memory step M3: `main.py incident check <id> <tool> [--param k=v] [--hypothesis <id>]` runs one read tool for an incident under investigation and records diagnostic action (initiator `user`) -> tool result -> evidence (actor `rule`, deterministic summary; none for an `error` result). Stored tool output is sanitized (`app/memory/sanitize.py`: own home -> `~`, other `/home/<name>` -> `/home/<user>`, user name -> `<user>`) before the 64 KiB limit. Evidence from a tool result requires an action of the same incident.
@@ -94,7 +95,7 @@ Not implemented:
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 746 passed, 47 subtests passed (31 test files, run on 2026-12-08).
+Tests: `.venv/bin/python -m pytest -q` → 769 passed, 47 subtests passed (34 test files, run on 2026-12-08).
 
 Real database `data/juli.db` (2026-12-08): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 1 incident and 3 events.
 

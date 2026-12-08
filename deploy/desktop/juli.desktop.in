@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=JULI
+GenericName=Linux diagnostic assistant
+Comment=Local AI-assisted Linux diagnostics: dashboard, chat and memory map
+Exec=@PROJECT@/.venv/bin/python -m app.desktop
+Path=@PROJECT@
+Icon=@PROJECT@/assets/icons/juli.svg
+Terminal=false
+Categories=System;Monitor;
+Keywords=JULI;diagnostics;monitoring;memory;
+StartupNotify=true
+StartupWMClass=juli

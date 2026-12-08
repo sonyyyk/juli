@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- JULI — TEMPORARY icon (a plain daisy). Replace this one file with the final
+     icon: the menu entry (Icon=<absolute path>) and the window both read it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#1f6f8b"/>
+  <g fill="#ffffff" stroke="#d9e4ea" stroke-width="3">
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(0 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(30 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(60 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(90 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(120 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(150 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(180 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(210 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(240 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(270 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(300 128 128)"/>
+    <ellipse cx="128" cy="62" rx="22" ry="52" transform="rotate(330 128 128)"/>
+  </g>
+  <circle cx="128" cy="128" r="34" fill="#f4b400" stroke="#c98f00" stroke-width="4"/>
+</svg>

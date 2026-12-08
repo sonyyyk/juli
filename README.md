@@ -274,6 +274,27 @@ Export the same graph for a paper (read-only too):
 without it. The page needs no extra Python packages: Streamlit renders the DOT
 with its built-in Graphviz (WebAssembly, local).
 
+## Desktop app (window "JULI")
+
+A native window (pywebview with Qt / PySide6) that starts the dashboard in the
+background on `127.0.0.1` and shows it inside; closing the window stops it.
+Only one copy runs at a time.
+
+```bash
+.venv/bin/pip install -r requirements-desktop.txt   # once (~680 MB in .venv)
+deploy/desktop/install.sh                           # menu entry for this user (no sudo)
+.venv/bin/python -m app.desktop                     # or: Activities -> "JULI"
+deploy/desktop/uninstall.sh                         # remove the menu entry
+```
+
+The icon is one file, `assets/icons/juli.svg`: the menu entry points to it by
+absolute path and the window loads it at start, so replacing that file changes
+the icon (the menu refreshes after the next login). Logs:
+`~/.local/state/juli/desktop.log`. Layers: `app/desktop/server.py` (no GUI)
+runs the dashboard, `app/desktop/shell_webview.py` is the replaceable window,
+and `app/memory/map/views.py` holds what the Memory Map shows without any UI
+toolkit, ready for a later native Qt UI.
+
 ## Tests
 
 ```bash

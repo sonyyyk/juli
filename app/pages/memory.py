@@ -5,12 +5,12 @@ Opens the database with ``mode=ro`` through ``MemoryReader``; it never calls
 ``.venv/bin/python -m streamlit run app/dashboard.py`` -> page "memory".
 """
 
-from datetime import date, timedelta
-import json
+from datetime import date
 
 import pandas as pd
 import streamlit as st
 
+from app.memory.map import views
 from app.memory.map.dot import BOARD_FONT_CSS, title_html, to_dot
 from app.memory.map.graph import build_graph, event_node_id
 from app.memory.map.reader import MemoryMapError, MemoryReader, filter_incidents
@@ -25,11 +25,6 @@ GRAPH_CSS = """<style>
 st.set_page_config(page_title="JULI Memory", page_icon="🌼", layout="wide")
 st.markdown(GRAPH_CSS, unsafe_allow_html=True)
 reader = MemoryReader()
-
-
-def day(value: str) -> str:
-    moment = parse_utc(value)
-    return moment.strftime("%d.%m.%Y %H:%M") if moment else "?"
 
 
 def open_incident(incident_id: str, switch_mode: bool = False) -> None:
@@ -81,9 +76,7 @@ with st.sidebar:
         shown = filter_incidents(summaries, query, set(statuses), date_from, date_to,
                                  newest, only_refuted, only_conflict, set(tools))
         st.caption(f"Інцидентів: {len(shown)} з {len(summaries)}")
-        labels = {item.id: f"{item.title} · {day(item.created_at)[:10]} · {item.status} · "
-                           f"✓{item.supported} ✗{item.refuted} ?{item.open}"
-                  for item in shown}
+        labels = {item.id: views.incident_label(item) for item in shown}
         if shown:
             ids = [item.id for item in shown]
             current = st.session_state.get("incident")
@@ -103,21 +96,10 @@ if mode == "Пошук гіпотез":
                          placeholder="наприклад: Ollama")
     hits = reader.search_hypotheses(text)
     if text.strip():
-        counts = {status: sum(hit.status == status for hit in hits)
-                  for status in ("supported", "refuted")}
-        open_count = len(hits) - counts["supported"] - counts["refuted"]
-        st.markdown(f"**{text.strip()}**: {counts['refuted']} refuted, "
-                    f"{counts['supported']} supported, {open_count} open "
-                    f"— у {len({hit.incident_id for hit in hits})} інцидентах")
+        st.markdown(views.search_summary(text, hits))
     if hits:
-        mark = {"supported": "✓", "refuted": "✗"}
-        st.dataframe(pd.DataFrame([{
-            "гіпотеза": hit.statement,
-            "статус": f"{mark.get(hit.status, '?')} {hit.status}",
-            "інцидент": hit.incident_title, "статус інциденту": hit.incident_status,
-            "дата": day(hit.incident_created_at), "+": hit.supports, "−": hit.contradicts,
-            "чому такий статус": hit.status_reason or "",
-        } for hit in hits]), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame(views.hypothesis_search_rows(hits)), hide_index=True,
+                     width="stretch")
         target = st.selectbox("Відкрити інцидент", [hit.incident_id for hit in hits],
                               format_func=lambda incident_id: next(
                                   f"{hit.incident_title} ({incident_id[:12]})" for hit in hits
@@ -139,8 +121,7 @@ if not incident_id or incident_id not in {item.id for item in summaries}:
 records = reader.incident_records(incident_id)
 full = build_graph(records)
 st.title(f"🌼 {records.incident.title}")
-st.caption(f"{incident_id} · {records.incident.status} · відкрито "
-           f"{day(records.incident.created_at)} · подій у журналі: {len(records.events)}")
+st.caption(views.incident_caption(records))
 
 graph_tab, replay_tab, details_tab = st.tabs(["Граф", "Replay", "Деталі"])
 
@@ -150,25 +131,18 @@ with graph_tab:
     st.graphviz_chart(to_dot(full, lang, target="board", rankdir=rankdir), width="stretch")
     nodes = {node.id: node for node in full.nodes if node.id != "rules"}
     picked = st.selectbox("Вузол", list(nodes), key="node",
-                          format_func=lambda node_id: f"{nodes[node_id].number}. "
-                          f"{nodes[node_id].kind} · {node_id}")
+                          format_func=lambda node_id: views.node_label(nodes[node_id]))
     with st.expander("Повні дані вузла", expanded=False):
         node = nodes[picked]
         st.json(node.data, expanded=True)
         if node.kind == "tool_result":
             result = next(item for item in records.tool_results if item.id == picked)
             st.json({"payload": result.payload, "error": result.error}, expanded=False)
-        links = [edge.data for edge in full.edges if picked in (edge.src, edge.dst)
-                 and "id" in edge.data]
+        links = views.node_links(full, picked)
         if links:
             st.json(links, expanded=True)
-        st.dataframe(pd.DataFrame([{
-            "час": day(event.at), "хто": event.actor, "подія": event.event,
-            "зміна": f"{event.old_value or ''} → {event.new_value or ''}",
-            "чому": event.reason or "",
-        } for event in records.events if event.entity_id == picked
-            or event.entity_id in node.data.get("members", [])]),
-            hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame(views.node_event_rows(records, node)), hide_index=True,
+                     width="stretch")
     st.download_button("Завантажити .dot (для статті)", to_dot(full, lang),
                        file_name=f"{incident_id}.dot", mime="text/vnd.graphviz")
 
@@ -188,54 +162,19 @@ with replay_tab:
     step = st.slider("Крок журналу", 0, max(total, 1), key="replay_step")
     snapshot = build_graph(records, step)
     event = snapshot.current_event
-    if event is None:
-        st.markdown("**Крок 0** — до першої події.")
-    else:
-        change = (f"{event.old_value} → {event.new_value}" if event.old_value
-                  else (event.new_value or ""))
-        st.markdown(f"**Крок {step}/{total}** · {day(event.at)} · **{event.actor}** · "
-                    f"{event.entity_type} `{event.entity_id}` {event.event} {change}"
-                    + (f" · чому: {event.reason}" if event.reason else ""))
+    st.markdown(views.replay_caption(step, total, event))
     st.markdown(f'<div class="juli-title">{title_html(snapshot, lang)}</div>',
                 unsafe_allow_html=True)
     st.graphviz_chart(to_dot(snapshot, lang, highlight=event_node_id(snapshot, event),
                              target="board", rankdir=rankdir), width="stretch")
 
 with details_tab:
-    reasons = {edge.data["id"]: edge.data for edge in full.edges if "id" in edge.data}
-    evidence = {item.id: item for item in records.evidence}
-    st.subheader("Гіпотези")
-    st.dataframe(pd.DataFrame([{
-        "id": item.id, "гіпотеза": item.statement, "статус": item.status,
-        "origin": item.origin, "чому такий статус": item.status_reason or "",
-        "зв'язки": "; ".join(
-            f"{link.relation} {link.src_id} [{link.status}] чому: "
-            f"{reasons.get(link.id, {}).get('why') or 'не записано'}"
-            for link in records.relations if link.dst_id == item.id),
-    } for item in records.hypotheses]), hide_index=True, width="stretch")
-    st.subheader("Перевірки")
-    st.dataframe(pd.DataFrame([{
-        "id": item.id, "інструмент": item.tool_name,
-        "параметри": json.dumps(item.parameters, ensure_ascii=False), "статус": item.status,
-        "ініціатор": item.initiator, "гіпотеза": item.hypothesis_id or "",
-        "результат": item.tool_result_id or "",
-    } for item in records.actions]), hide_index=True, width="stretch")
-    st.subheader("Докази")
-    st.dataframe(pd.DataFrame([{
-        "id": item.id, "summary": item.summary, "якість": item.quality,
-        "хто оцінив": item.assessed_by, "джерело": f"{item.source_type} {item.source_ref or ''}",
-    } for item in evidence.values()]), hide_index=True, width="stretch")
-    st.subheader(f"Спостереження ({len(records.observations)})")
-    st.dataframe(pd.DataFrame([{
-        "id": item.id, "коли": day(item.observed_at), "statement": item.statement,
-        "ресурс": item.resource or "", "значення": item.value, "свіжість": item.freshness,
-        "джерело": f"{item.source_type} {item.source_ref or ''}",
-    } for item in records.observations]), hide_index=True, width="stretch")
-    st.subheader(f"Журнал ({len(records.events)})")
-    st.dataframe(pd.DataFrame([{
-        "#": index, "час": day(event.at), "хто": event.actor, "що": event.entity_type,
-        "id": event.entity_id, "подія": event.event,
-        "зміна": f"{event.old_value or ''} → {event.new_value or ''}",
-        "чому": event.reason or "",
-    } for index, event in enumerate(records.events, start=1)]),
-        hide_index=True, width="stretch")
+    for heading, rows in (
+        ("Гіпотези", views.hypothesis_rows(records, full)),
+        ("Перевірки", views.action_rows(records)),
+        ("Докази", views.evidence_rows(records)),
+        (f"Спостереження ({len(records.observations)})", views.observation_rows(records)),
+        (f"Журнал ({len(records.events)})", views.journal_rows(records)),
+    ):
+        st.subheader(heading)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
