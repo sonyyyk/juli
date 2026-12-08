@@ -56,13 +56,11 @@ def dashboard():
 
     st.subheader("System Usage")
 
-    chart_data = data.set_index("timestamp")[
-        ["cpu_usage", "memory_usage", "disk_usage"]
-    ]
+    chart_data = data.rename(
+        columns={"cpu_usage": "CPU", "memory_usage": "RAM", "disk_usage": "Disk"}
+    )
 
-    chart_data.columns = ["CPU", "RAM", "Disk"]
-
-    st.line_chart(chart_data)
+    st.altair_chart(style.usage_chart(chart_data), width="stretch")
 
     st.divider()
 

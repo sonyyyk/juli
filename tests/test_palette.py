@@ -105,7 +105,9 @@ def test_streamlit_theme_matches_the_palette():
     assert (main["backgroundColor"], main["secondaryBackgroundColor"], main["textColor"]) == (
         palette.PAGE, palette.SOFT, palette.INK)
     assert main["primaryColor"] == main["linkColor"] == palette.ACCENT
-    assert main["dataframeHeaderBackgroundColor"] == main["borderColor"] == palette.SOFT
+    assert main["dataframeHeaderBackgroundColor"] == palette.SOFT
+    assert main["borderColor"] == main["dataframeBorderColor"] == palette.BORDER
+    assert main["showWidgetBorder"] is True
     assert main["chartCategoricalColors"] == palette.CHART
     assert (side["backgroundColor"], side["textColor"], side["primaryColor"],
             side["secondaryBackgroundColor"]) == (palette.SIDEBAR, palette.SIDEBAR_TEXT,
@@ -146,8 +148,11 @@ def test_status_cells_and_incident_labels():
 
 
 def test_desktop_start_page_is_wine_with_a_large_icon():
+    import base64
     from app.desktop import shell_webview
     html = shell_webview.LOADING_HTML
+    animation = shell_webview.ANIMATED_ICON_PATH.read_bytes()
+    assert base64.b64encode(animation).decode() in html  # the one-shot bloom, not the static icon
     assert f"background:{palette.WINE}" in html
     assert "data:image/svg+xml;base64," in html  # the icon as the logo
     assert f'width="{shell_webview.LOGO_SIZE}"' in html and shell_webview.LOGO_SIZE >= 256
@@ -156,9 +161,30 @@ def test_desktop_start_page_is_wine_with_a_large_icon():
         assert palette.contrast(text, palette.WINE) >= TEXT
 
 
-def test_dashboard_chart_lines_are_visible_on_the_page():
+def test_dashboard_chart_lines_are_visible_and_distinct():
     for colour in _theme()["theme"]["chartCategoricalColors"]:
         assert palette.contrast(colour, palette.PAGE) >= LINE, colour
+    styles = list(palette.CHART_SERIES.values())
+    assert len({(colour, tuple(dash)) for colour, dash, _ in styles}) == 3
+    # the two near-black hues (Disk, RAM) differ by the dash pattern
+    assert palette.CHART_SERIES["RAM"][1] and not palette.CHART_SERIES["Disk"][1]
+
+
+def test_usage_chart_uses_the_series_styles():
+    import pandas as pd
+    frame = pd.DataFrame({"timestamp": ["2026-12-08T10:00:00+00:00", "2026-12-08T10:00:10+00:00"],
+                          "CPU": [1.0, 2.0], "RAM": [40.0, 41.0], "Disk": [55.0, 55.0]})
+    spec = streamlit_style.usage_chart(frame).to_dict()
+    encoding = spec["encoding"]
+    assert encoding["color"]["scale"]["range"] == [c for c, _, _ in palette.CHART_SERIES.values()]
+    assert encoding["strokeDash"]["scale"]["range"] == [d for _, d, _ in
+                                                        palette.CHART_SERIES.values()]
+
+
+def test_borders_are_visible():
+    for background in (palette.PAGE, palette.SOFT):
+        assert palette.contrast(palette.BORDER, background) >= LINE
+    assert palette.contrast(palette.SAGE, palette.PAGE) < LINE  # why SAGE is not the border
 
 
 def test_css_uses_the_accent_and_the_active_item_colours():
@@ -174,3 +200,13 @@ def test_who_label_stays_readable_on_hypothesis_fills_and_llm_is_italic():
     assert palette.contrast(graph_style.ACTOR_COLOR["user"], fill) < TEXT  # wine on wine
     assert f'<font color="{ink}">' in _who(labels, "hypothesis", "user", on=fill, ink=ink)
     assert "<i>" in _who(labels, "link", "llm") and "<i>" not in _who(labels, "link", "user")
+
+
+def test_icons_keep_the_design():
+    static = (PROJECT / "assets" / "icons" / "juli.svg").read_text()
+    animated = (PROJECT / "assets" / "icons" / "juli-anim.svg").read_text()
+    assert static.count('opacity=".62"') == 5  # five petals, opacity is the design
+    assert "to{opacity:.62}" in animated  # the bloom ends at the same opacity
+    assert "infinite" not in animated  # plays once, the flower stays
+    for svg in (static, animated):
+        assert set(re.findall(r"#[0-9A-F]{6}", svg)) <= BRIEF

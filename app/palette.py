@@ -28,7 +28,10 @@ ACTIVE, ACTIVE_TEXT = WINE, LIME               # active menu item, 11.70:1
 SIDEBAR_FIELD = UMBER   # fields in the side menu: CREAM text on STRAW would be 1.06:1
 SIDEBAR_CONTROL = LIME  # selected radio / checkbox in the side menu (WINE: 2.32:1)
 PAGE = CREAM
-SOFT = STRAW            # fields, borders, table headers
+SOFT = STRAW            # fields, table headers
+# Borders of fields, tables and dividers: STRAW is invisible on the page (1.06:1) and
+# SAGE gives 2.13:1, below 3:1 for UI components, so the next darker brief colour.
+BORDER = FOREST         # 5.70:1 on the page, 5.37:1 on STRAW fields
 SECONDARY = SAGE
 INK = BROWN             # body text
 INK_SECONDARY = UMBER   # secondary text
@@ -78,8 +81,14 @@ HYPOTHESIS_STYLE = {
     "inconclusive": (NEUTRAL_FILL, UMBER, INK, "?"),
 }
 
-# Dashboard chart lines: CPU, RAM, Disk, then more series (each >= 3:1 on the page).
-CHART = [FOREST, WINE, UMBER, BROWN]
+# Dashboard chart lines (each >= 3:1 on the page). LIME would be 1.13:1, so the third
+# series differs by a dashed, thicker line instead of a third hue.
+CHART_SERIES = {  # series -> (colour, dash pattern, width)
+    "CPU": (FOREST, [], 1.6),
+    "RAM": (UMBER, [6, 3], 2.4),
+    "Disk": (WINE, [], 1.6),
+}
+CHART = [colour for colour, _, _ in CHART_SERIES.values()]
 
 
 def contrast(foreground: str, background: str) -> float:

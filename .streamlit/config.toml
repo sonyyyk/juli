@@ -8,7 +8,9 @@ primaryColor = "#280003"            # ACCENT (WINE): buttons, links, selection
 backgroundColor = "#D7D9B1"         # PAGE (CREAM)
 secondaryBackgroundColor = "#D1D49B"  # SOFT (STRAW): fields, soft blocks
 textColor = "#2D1513"               # INK (BROWN), 11.76:1
-borderColor = "#D1D49B"             # SOFT
+borderColor = "#3B5443"             # BORDER (FOREST): fields, tables, dividers, 5.70:1
+dataframeBorderColor = "#3B5443"    # BORDER
+showWidgetBorder = true
 linkColor = "#280003"               # ACCENT, 13.24:1
 dataframeHeaderBackgroundColor = "#D1D49B"  # SOFT
 dataframeHeaderTextColor = "#2D1513"        # INK
@@ -24,8 +26,8 @@ yellowTextColor = "#2D1513"         # ON_STATUS testing, 10.40:1
 blueColor = "#D1D49B"               # RESOLVED (neutral badge; also st.info)
 blueBackgroundColor = "#D1D49B"
 blueTextColor = "#2D1513"           # ON_RESOLVED, 11.07:1
-# CPU, RAM, Disk, then more series (palette.CHART); every line >= 3:1 on PAGE
-chartCategoricalColors = ["#3B5443", "#280003", "#322A23", "#2D1513"]
+# CPU, RAM, Disk (palette.CHART; the dashboard draws RAM dashed); every line >= 3:1 on PAGE
+chartCategoricalColors = ["#3B5443", "#322A23", "#280003"]
 
 [theme.sidebar]
 backgroundColor = "#3B5443"         # SIDEBAR (FOREST)

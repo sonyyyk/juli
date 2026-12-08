@@ -299,7 +299,9 @@ deploy/desktop/uninstall.sh                         # remove the menu entry
 
 The icon is one file, `assets/icons/juli.svg`: the menu entry points to it by
 absolute path and the window loads it at start, so replacing that file changes
-the icon (the menu refreshes after the next login). Logs:
+the icon (the menu refreshes after the next login). The start page "JULI
+запускається…" plays `assets/icons/juli-anim.svg` once (about 2 s; the flower
+stays) and falls back to `juli.svg` without it. Logs:
 `~/.local/state/juli/desktop.log`. Layers: `app/desktop/server.py` (no GUI)
 runs the dashboard, `app/desktop/shell_webview.py` is the replaceable window,
 and `app/memory/map/views.py` holds what the Memory Map shows without any UI
