@@ -59,6 +59,24 @@ def get_monitoring_context_max_chars() -> int:
     )
 
 
+def get_reduce_motion() -> bool:
+    """Show the monitoring page without motion (``JULI_REDUCE_MOTION``: 1/0, true/false).
+
+    The CSS ``prefers-reduced-motion`` query covers browsers; the desktop window (Qt
+    WebEngine on Linux) may not pass the system setting on, so this switch does the same.
+    """
+    name = "JULI_REDUCE_MOTION"
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return False
+    value = raw.strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be 1/0, true/false, yes/no or on/off")
+
+
 def _positive_int(name: str, default: int) -> int:
     raw = os.environ.get(name)
     if raw is None:

@@ -31,7 +31,8 @@ def test_only_brief_colours():
     assert set(palette.BRIEF) == BRIEF
     colours = {value for name, value in vars(palette).items()
                if name.isupper() and isinstance(value, str) and value.startswith("#")}
-    assert colours - BRIEF == {palette.PAPER}  # white paper of exported figures only
+    # white paper of exported figures, and the two derived colours of the monitoring page
+    assert colours - BRIEF == {palette.PAPER, *palette.DERIVED}
     for text in ((PROJECT / ".streamlit" / "config.toml").read_text(),
                  streamlit_style.CSS, frame.CSS):
         assert set(re.findall(r"#[0-9A-F]{6}", text)) <= BRIEF

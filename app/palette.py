@@ -113,6 +113,26 @@ BLOOM_CORE, BLOOM_CORE_DOT = BROWN, LIME
 PAPER_FIELD = CREAM             # the light field under the Memory Map graph and the charts
 
 
+# --- Monitoring "dark horizon" (docs/design/monitoring, 08.12.2026) -------------------------------
+# Two derived colours, the only ones outside the eight (besides PAPER), both asked for by the
+# monitoring spec. DEEP is WINE (#280003) taken almost to black with a slight neutral lift
+# (pure WINE x 0.18 would be #070001, which turns the 3 % noise reddish); it is the page
+# background, and every text colour on it is checked in tests (CREAM 14.1:1). HORIZON_CORE is
+# CREAM lightened towards white (about 60 %): only the brightest centre of the glow, never
+# text, lines or a fill of a component.
+DEEP = "#070303"
+HORIZON_CORE = "#F1F0DC"
+DERIVED = (DEEP, HORIZON_CORE)
+# The glow from its centre outwards (spec): position along the vertical radius -> colour;
+# beyond the last stop it is transparent (DEEP shows through).
+HORIZON_STOPS = ((0.0, HORIZON_CORE), (0.22, CREAM), (0.40, LIME), (0.66, FOREST),
+                 (0.82, WINE))
+ISO_LINE = CREAM                # object outlines (opacity .45-.6), the dashed floor (.12)
+ISO_ACCENT = LIME               # the one accent: lit cells, filled plates, liquid, lit cubes
+ISO_TEXT = CREAM                # 14.1:1 on DEEP
+ISO_MUTED_OPACITY = 0.72        # secondary text: CREAM at .72 on DEEP is >= 4.5:1 (tested)
+
+
 def rgba(colour: str, alpha: float) -> str:
     """A palette colour with transparency, for CSS (``rgba(215,217,177,0.06)``)."""
     value = colour.lstrip("#")
