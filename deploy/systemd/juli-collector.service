@@ -1,0 +1,12 @@
+# JULI snapshot Collector: one snapshot per run, started by juli-collector.timer.
+# Install: see docs/collector_service_report.md (copy to ~/.config/systemd/user/).
+[Unit]
+Description=JULI snapshot Collector (one snapshot)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/juli
+ExecStart=%h/projects/juli/.venv/bin/python main.py collect --once
+Nice=10
+# A single run is bounded: 1 s CPU sampling + one INSERT.
+TimeoutStartSec=30

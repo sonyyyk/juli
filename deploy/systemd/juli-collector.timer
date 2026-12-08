@@ -1,0 +1,13 @@
+# Runs juli-collector.service every 10 seconds while the user session is active
+# (linger is intentionally not enabled).
+[Unit]
+Description=Run the JULI Collector every 10 seconds
+
+[Timer]
+OnActiveSec=10s
+OnUnitActiveSec=10s
+# Required: the default accuracy is 1 minute, which would batch the runs.
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -62,7 +62,7 @@ Implemented:
 - SQLite snapshot Collector; a failed cycle is logged and skipped, snapshots are written only on full success.
 - Central configuration (`app/config.py`, `app/llm/config.py`) through `JULI_*` environment variables.
 - Schema versioning: `ensure_schema()` with `PRAGMA user_version`, migration 1 = `system_snapshots`.
-- CLI entry point `main.py`: `init-db`, `collect [--interval N]`, `analyze`, `analyze --context`, `chat`.
+- CLI entry point `main.py`: `init-db`, `collect [--interval N | --once]`, `analyze`, `analyze --context`, `chat`.
 - Observation model and history reader.
 - Threshold anomaly detection and temporal analysis (persistent series).
 - PSI parsing and PSI observations in the monitoring cycle.
@@ -81,7 +81,7 @@ Partially implemented:
 - Tool Layer: tools exist for 2 of the 7 categories (System, Processes). Services (empty package), Network, Containers, Filesystem, and Logs have no tools. Read and Action Tools are separated only because no Action Tools exist yet.
 - Monitoring: threshold and temporal analysis plus PSI. Baseline-based detection, the USE Method, and the Four Golden Signals are not implemented. PSI is read live and not stored in snapshots.
 - Agent Core orchestration: conversation over the monitoring context only. The LLM cannot call tools; there is no Diagnostic Planner.
-- Collector operation: manual start from the terminal; no systemd service.
+- Collector operation: manual `main.py collect`, or the systemd user timer in `deploy/systemd/` (`collect --once` every 10 s, only while the user is logged in; no linger). The timer is installed and enabled by the user.
 
 Not implemented:
 

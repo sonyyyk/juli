@@ -10,7 +10,7 @@ import sys
 
 from app.agent.core import AgentCore, monitoring_context_message
 from app.config import get_collector_interval_seconds, get_db_path
-from app.core.collector import run_collector
+from app.core.collector import collect_system_snapshot, run_collector
 from app.core.database import ensure_schema, get_schema_version
 from app.llm.config import OllamaConfig
 from app.llm.ollama import OllamaProvider
@@ -54,12 +54,19 @@ def _build_parser() -> argparse.ArgumentParser:
     init_db.set_defaults(handler=_init_db)
 
     collect = subparsers.add_parser("collect", help="run the snapshot Collector")
-    collect.add_argument(
+    collect_mode = collect.add_mutually_exclusive_group()
+    collect_mode.add_argument(
         "--interval",
         type=_positive_int,
         default=None,
         metavar="SECONDS",
         help="seconds between snapshots (default: JULI_COLLECTOR_INTERVAL_SECONDS or 10)",
+    )
+    collect_mode.add_argument(
+        "--once",
+        action="store_true",
+        help="take one snapshot and exit (exit code 1 if it was skipped); used by the "
+        "systemd timer",
     )
     collect.set_defaults(handler=_collect)
 
@@ -102,6 +109,11 @@ def _init_db(args: argparse.Namespace) -> int:
 
 
 def _collect(args: argparse.Namespace) -> int:
+    if args.once:
+        # collect_system_snapshot() applies ensure_schema() only after a successful
+        # measurement; a skipped measurement raises and main() returns 1.
+        collect_system_snapshot()
+        return 0
     interval = (
         args.interval if args.interval is not None else get_collector_interval_seconds()
     )

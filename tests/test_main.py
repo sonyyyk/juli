@@ -256,3 +256,81 @@ def test_chat_rejects_invalid_ollama_environment(db_path, monkeypatch, capsys):
 def test_format_usage_mentions_thinking_length_only():
     line = main.format_usage("m", {"thinking_chars": 6644, "total_duration_ns": None})
     assert "thinking 6644 chars (not shown)" in line
+
+
+def _state(cpu=1.5, memory=40.0, disk=55.0):
+    return {
+        "tool": "get_system_state",
+        "status": "success",
+        "data": {
+            "cpu": {"usage_percent": cpu},
+            "memory": {"usage_percent": memory},
+            "disk": {"usage_percent": disk},
+        },
+        "error": None,
+    }
+
+
+def _snapshot_count(path):
+    import sqlite3
+
+    connection = sqlite3.connect(path)
+    try:
+        return connection.execute("SELECT COUNT(*) FROM system_snapshots").fetchone()[0]
+    finally:
+        connection.close()
+
+
+def test_collect_once_writes_one_snapshot_and_exits(db_path, capsys):
+    from app.core import collector
+
+    with patch.object(collector, "get_system_state", return_value=_state()), \
+            patch.object(main, "run_collector") as run_collector:
+        assert main.main(["collect", "--once"]) == 0
+
+    run_collector.assert_not_called()
+    assert _snapshot_count(db_path) == 1
+    assert "CPU: 1.5% | RAM: 40.0% | Disk: 55.0%" in capsys.readouterr().out
+
+
+def test_collect_once_skipped_measurement_returns_1_and_writes_nothing(db_path, capsys):
+    from app.core import collector
+
+    failed = {"tool": "get_system_state", "status": "error", "data": None,
+              "error": {"code": "X", "message": "boom"}}
+    with patch.object(collector, "get_system_state", return_value=failed):
+        assert main.main(["collect", "--once"]) == 1
+
+    err = capsys.readouterr().err
+    assert "error: RuntimeError: Failed to collect system state" in err
+    assert "Traceback" not in err
+    # A failed measurement must not even create the database.
+    assert not db_path.exists()
+
+
+def test_collect_once_invalid_value_returns_1(db_path, capsys):
+    from app.core import collector
+
+    with patch.object(collector, "get_system_state", return_value=_state(cpu=150.0)):
+        assert main.main(["collect", "--once"]) == 1
+
+    assert "between 0 and 100" in capsys.readouterr().err
+    assert not db_path.exists()
+
+
+def test_collect_once_ignores_interval_environment(db_path, monkeypatch):
+    from app.core import collector
+
+    monkeypatch.setenv("JULI_COLLECTOR_INTERVAL_SECONDS", "zero")
+    with patch.object(collector, "get_system_state", return_value=_state()):
+        assert main.main(["collect", "--once"]) == 0
+    assert _snapshot_count(db_path) == 1
+
+
+def test_collect_once_and_interval_are_mutually_exclusive(db_path, capsys):
+    with patch.object(main, "run_collector") as run_collector, pytest.raises(SystemExit) as exit_info:
+        main.main(["collect", "--once", "--interval", "5"])
+
+    assert exit_info.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+    run_collector.assert_not_called()

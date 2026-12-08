@@ -122,6 +122,7 @@ Run from the repository root:
 .venv/bin/python main.py init-db                 # create or migrate the schema, print the version
 .venv/bin/python main.py collect                 # collect snapshots every 10 s until Ctrl+C
 .venv/bin/python main.py collect --interval 5    # custom interval in seconds
+.venv/bin/python main.py collect --once         # one snapshot, then exit (used by the systemd timer)
 .venv/bin/python main.py analyze                 # one monitoring cycle, short summary
 .venv/bin/python main.py analyze --context       # the exact monitoring context sent to the model
 .venv/bin/python main.py chat                    # terminal chat with the local model
@@ -151,7 +152,25 @@ or `unresolved` back to `investigating`. `open` stores the host context
 Monitoring data is **fresh** only if the newest snapshot is younger than
 3 × the collector interval (30 s by default). Otherwise `analyze` reports
 `stale` or `no_data`, and the model is told that the current state is unknown.
-Keep `collect` running in another terminal to get fresh results.
+Keep `collect` running in another terminal, or use the systemd timer below,
+to get fresh results.
+
+### Background collection (systemd user timer)
+
+`deploy/systemd/` holds a user timer that runs `main.py collect --once` every
+10 s while you are logged in (linger is not enabled, so nothing is collected
+after logout or during suspend; the analysis reports such gaps).
+
+```bash
+cp deploy/systemd/juli-collector.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now juli-collector.timer     # start, and again after each login
+systemctl --user disable --now juli-collector.timer    # stop
+journalctl --user -u juli-collector.service -f         # logs
+```
+
+Do not run `main.py collect` by hand while the timer is active: snapshots
+would be written twice. Details: `docs/collector_service_report.md`.
 
 ## Dashboard
 
