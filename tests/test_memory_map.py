@@ -250,9 +250,9 @@ def test_dot_shapes_colours_and_targets(demo, memory_db):
 
     export = to_dot(graph)
     assert 'shape="hexagon"' in export and 'shape="note"' in export
-    assert 'shape="cylinder"' in export and 'fillcolor="#A8C686"' in export  # supported
-    assert 'fillcolor="#E4572E"' in export and 'arrowhead="tee"' in export  # refuted
-    assert 'color="#7E9464"' in export and 'color="#E4572E"' in export  # supports / contradicts
+    assert 'shape="cylinder"' in export and 'fillcolor="#3B5443"' in export  # supported
+    assert 'fillcolor="#280003"' in export and 'arrowhead="tee"' in export  # refuted
+    assert 'color="#3B5443"' in export and 'color="#280003"' in export  # supports / contradicts
     assert 'bgcolor="#FFFFFF"' in export
     assert "rankdir=LR" in export and 'fontname="DejaVu Sans"' in export
     assert "labelloc=t" in export  # title inside the exported figure
@@ -260,13 +260,13 @@ def test_dot_shapes_colours_and_targets(demo, memory_db):
 
     board = to_dot(graph, target="board", rankdir="TB")
     assert "rankdir=TB" in board and 'fontname="Arial"' in board
-    assert 'bgcolor="#F0F8EA"' in board  # the page colour
+    assert 'bgcolor="#D7D9B1"' in board  # the page colour
     assert "labelloc" not in board  # title is HTML above the chart
     assert "<b>resolved</b>" not in board  # one style per line in the browser
 
     english = to_dot(graph, lang="en")
     assert "Hypothesis H1" in english and "said by you" in english
-    assert "хто зробив крок" in title_html(graph) and "#7B3F9E" in title_html(graph)
+    assert "хто зробив крок" in title_html(graph) and "#280003" in title_html(graph)
     with pytest.raises(ValueError):
         to_dot(graph, target="pdf")
     with pytest.raises(ValueError):

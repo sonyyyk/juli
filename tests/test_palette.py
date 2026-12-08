@@ -1,7 +1,8 @@
-"""The JULI palette (UI brief): contrast of every text / background pair in use,
-and the Streamlit theme kept equal to ``app/palette.py``."""
+"""The JULI palette (UI brief 2): only the eight brief colours, contrast of every
+text / background pair in use, and the Streamlit theme kept equal to ``app/palette.py``."""
 
 from pathlib import Path
+import re
 import tomllib
 
 import pytest
@@ -12,12 +13,44 @@ from app.memory.map import style as graph_style
 
 PROJECT = Path(__file__).resolve().parent.parent
 TEXT, LINE = 4.5, 3.0  # WCAG 2.1: text, graphical objects
+BRIEF = {"#280003", "#2D1513", "#322A23", "#3B5443", "#89977A", "#D7D9B1", "#D1D49B", "#CACF85"}
+
+
+def _theme() -> dict:
+    return tomllib.loads((PROJECT / ".streamlit" / "config.toml").read_text())
 
 
 def test_contrast_function():
     assert palette.contrast("#000000", "#FFFFFF") == pytest.approx(21.0)
     assert palette.contrast("#FFFFFF", "#FFFFFF") == pytest.approx(1.0)
-    assert palette.contrast("#748067", "#F0F8EA") == pytest.approx(3.84, abs=0.01)
+    assert palette.contrast(palette.SIDEBAR_TEXT, palette.SIDEBAR) == pytest.approx(5.70, abs=0.01)
+
+
+def test_only_brief_colours():
+    assert set(palette.BRIEF) == BRIEF
+    colours = {value for name, value in vars(palette).items()
+               if name.isupper() and isinstance(value, str) and value.startswith("#")}
+    assert colours - BRIEF == {palette.PAPER}  # white paper of exported figures only
+    for text in ((PROJECT / ".streamlit" / "config.toml").read_text(),
+                 streamlit_style.CSS):
+        assert set(re.findall(r"#[0-9A-F]{6}", text)) <= BRIEF
+
+
+def test_brief_roles():
+    assert (palette.SIDEBAR, palette.SIDEBAR_TEXT) == ("#3B5443", "#D7D9B1")
+    assert (palette.ACTIVE, palette.ACTIVE_TEXT) == ("#280003", "#CACF85")
+    assert (palette.PAGE, palette.SOFT, palette.SECONDARY) == ("#D7D9B1", "#D1D49B", "#89977A")
+    assert (palette.INK, palette.INK_SECONDARY, palette.ACCENT) == ("#2D1513", "#322A23",
+                                                                    "#280003")
+    assert (palette.SUPPORTED, palette.TESTING, palette.REFUTED) == ("#3B5443", "#CACF85",
+                                                                     "#280003")
+    assert (graph_style.SUPPORTS_LINE, graph_style.CONTRADICTS_LINE) == ("#3B5443", "#280003")
+
+
+def test_three_actors_differ():
+    colours = list(graph_style.ACTOR_COLOR.values())
+    assert len(set(colours)) == 3
+    assert graph_style.ACTOR_ITALIC  # the third actor is also set apart by style
 
 
 @pytest.mark.parametrize("status", ["supported", "testing", "refuted", "proposed",
@@ -27,11 +60,19 @@ def test_text_on_hypothesis_fills(status):
     assert palette.contrast(ink, fill) >= TEXT
 
 
-@pytest.mark.parametrize("background", ["#FFFFFF", palette.PAGE])
+@pytest.mark.parametrize("status", ["supported", "testing", "refuted"])
+def test_status_marks_and_shapes(status):
+    fill, border, _, mark = palette.HYPOTHESIS_STYLE[status]
+    assert mark  # ✓ ? ✗ always next to the colour
+    assert palette.contrast(border, palette.PAGE) >= LINE  # the node edge is visible
+
+
+@pytest.mark.parametrize("background", [palette.PAPER, palette.PAGE])
 def test_graph_words_and_lines_on_both_backgrounds(background):
     for text in (*graph_style.ACTOR_COLOR.values(), graph_style.SUPPORTS_TEXT,
                  graph_style.CONTRADICTS_TEXT, graph_style.MUTED_TEXT, graph_style.DARK,
-                 *graph_style.STATUS_TEXT.values(), palette.PRIMARY_TEXT, palette.INK):
+                 *graph_style.STATUS_TEXT.values(), palette.ACCENT, palette.INK,
+                 palette.INK_SECONDARY):
         assert palette.contrast(text, background) >= TEXT, text
     for line in (graph_style.SUPPORTS_LINE, graph_style.CONTRADICTS_LINE,
                  graph_style.RULE_LINE, graph_style.MUTED_LINE):
@@ -45,72 +86,91 @@ def test_words_inside_the_other_nodes():
             assert palette.contrast(text, fill) >= TEXT, (kind, text)
 
 
-def test_status_and_accent_on_the_dark_menu():
-    for colour in (palette.SUPPORTED, palette.REFUTED, palette.TESTING, palette.PRIMARY,
-                   palette.PAGE):
-        assert palette.contrast(colour, palette.SIDEBAR) >= TEXT, colour
-    assert palette.contrast(palette.SIDEBAR, palette.ACCENT) >= TEXT  # active menu item
+def test_menu_colours():
+    assert palette.contrast(palette.SIDEBAR_TEXT, palette.SIDEBAR) >= TEXT
+    assert palette.contrast(palette.ACTIVE_TEXT, palette.ACTIVE) >= TEXT
+    assert palette.contrast(palette.SIDEBAR_TEXT, palette.SIDEBAR_FIELD) >= TEXT
+    assert palette.contrast(palette.SIDEBAR_CONTROL, palette.SIDEBAR) >= LINE
 
 
-def test_testing_yellow_is_never_text_on_light_backgrounds():
+def test_testing_lime_is_never_text_on_light_backgrounds():
     assert palette.contrast(palette.TESTING, palette.PAGE) < TEXT  # why the rule exists
     assert palette.TESTING not in graph_style.ACTOR_COLOR.values()
     assert palette.TESTING not in graph_style.STATUS_TEXT.values()
-    theme = tomllib.loads((PROJECT / ".streamlit" / "config.toml").read_text())
-    assert theme["theme"]["yellowTextColor"] != palette.TESTING
 
 
 def test_streamlit_theme_matches_the_palette():
-    theme = tomllib.loads((PROJECT / ".streamlit" / "config.toml").read_text())
+    theme = _theme()
     main, side = theme["theme"], theme["theme"]["sidebar"]
     assert (main["backgroundColor"], main["secondaryBackgroundColor"], main["textColor"]) == (
         palette.PAGE, palette.SOFT, palette.INK)
-    assert main["primaryColor"] == palette.PRIMARY_TEXT
-    assert palette.contrast("#FFFFFF", main["primaryColor"]) >= TEXT  # button text
-    assert (main["greenColor"], main["redColor"], main["yellowColor"]) == (
-        palette.SUPPORTED, palette.REFUTED, palette.TESTING)
-    assert (main["greenTextColor"], main["redTextColor"]) == (palette.SUPPORTED_TEXT,
-                                                              palette.REFUTED_TEXT)
-    assert main["blueColor"] == palette.PRIMARY  # "resolved"
-    assert (side["backgroundColor"], side["textColor"], side["primaryColor"]) == (
-        palette.SIDEBAR, palette.PAGE, palette.ACCENT)
-    assert side["blueTextColor"] == palette.PRIMARY
+    assert main["primaryColor"] == main["linkColor"] == palette.ACCENT
+    assert main["dataframeHeaderBackgroundColor"] == main["borderColor"] == palette.SOFT
+    assert main["chartCategoricalColors"] == palette.CHART
+    assert (side["backgroundColor"], side["textColor"], side["primaryColor"],
+            side["secondaryBackgroundColor"]) == (palette.SIDEBAR, palette.SIDEBAR_TEXT,
+                                                  palette.SIDEBAR_CONTROL, palette.SIDEBAR_FIELD)
+    badges = {"green": "supported", "red": "refuted", "yellow": "testing"}
+    for section in (main, side):
+        for colour, status in badges.items():
+            fill = palette.HYPOTHESIS_STYLE[status][0]
+            assert section[f"{colour}BackgroundColor"] == section[f"{colour}Color"] == fill
+            assert section[f"{colour}TextColor"] == palette.ON_STATUS[status]
+        assert (section["blueBackgroundColor"], section["blueTextColor"]) == (
+            palette.RESOLVED, palette.ON_RESOLVED)
+        for colour in (*badges, "blue"):
+            assert palette.contrast(section[f"{colour}TextColor"],
+                                    section[f"{colour}BackgroundColor"]) >= TEXT, colour
+    assert palette.contrast(main["textColor"], main["backgroundColor"]) >= TEXT
+    assert palette.contrast(main["textColor"], main["secondaryBackgroundColor"]) >= TEXT
+    assert palette.contrast(main["linkColor"], main["backgroundColor"]) >= TEXT
+    assert palette.contrast(palette.ON_ACCENT, main["primaryColor"]) >= TEXT  # button text
+    assert palette.contrast(side["textColor"], side["backgroundColor"]) >= TEXT
     assert palette.contrast(side["textColor"], side["secondaryBackgroundColor"]) >= TEXT
-    for key in ("greenTextColor", "redTextColor", "yellowTextColor", "blueTextColor"):
-        assert palette.contrast(side[key], side["backgroundColor"]) >= TEXT, key
-    for key in ("greenTextColor", "redTextColor", "yellowTextColor", "blueTextColor",
-                "linkColor"):
-        assert palette.contrast(main[key], main["backgroundColor"]) >= TEXT, key
+    assert palette.contrast(side["linkColor"], side["backgroundColor"]) >= TEXT
 
 
 def test_status_cells_and_incident_labels():
     assert streamlit_style.status_cell_style("✗ refuted") == (
-        f"background-color: {palette.REFUTED}; color: {palette.ON_STATUS}; font-weight: 600")
+        f"background-color: {palette.REFUTED}; color: {palette.ON_STATUS['refuted']}; "
+        "font-weight: 600")
     assert streamlit_style.status_cell_style("supported").startswith(
         f"background-color: {palette.SUPPORTED}")
     assert streamlit_style.status_cell_style("planned") == ""
     label = streamlit_style.incident_label_markdown("Disk *full* [x]", "08.12.2026",
                                                     "resolved", 1, 2, 3)
-    assert label == ("Disk \\*full\\* \\[x\\] · 08.12.2026 · :blue[resolved] · :green[✓1] "
-                     ":red[✗2] :yellow[?3]")
-    assert ":blue[" not in streamlit_style.incident_label_markdown("a", "d", "open", 0, 0, 0)
+    assert label == ("Disk \\*full\\* \\[x\\] · 08.12.2026 · :blue-badge[resolved] · "
+                     ":green-badge[✓1] :red-badge[✗2] :yellow-badge[?3]")
+    assert ":blue-badge[" not in streamlit_style.incident_label_markdown("a", "d", "open",
+                                                                         0, 0, 0)
 
 
-def test_desktop_start_page_uses_the_gradient_and_a_readable_card():
+def test_desktop_start_page_is_wine_with_a_large_icon():
     from app.desktop import shell_webview
     html = shell_webview.LOADING_HTML
-    assert f"linear-gradient(135deg,{palette.SAGE_LIGHT},{palette.SAGE_DARK}) fixed" in html
-    assert f"background:{palette.PAGE};color:{palette.INK}" in html
+    assert f"background:{palette.WINE}" in html
     assert "data:image/svg+xml;base64," in html  # the icon as the logo
-    assert palette.contrast(palette.PRIMARY_TEXT, palette.PAGE) >= TEXT
+    assert f'width="{shell_webview.LOGO_SIZE}"' in html and shell_webview.LOGO_SIZE >= 256
+    for text in (palette.LIME, palette.CREAM):
+        assert f"color:{text}" in html
+        assert palette.contrast(text, palette.WINE) >= TEXT
 
 
 def test_dashboard_chart_lines_are_visible_on_the_page():
-    theme = tomllib.loads((PROJECT / ".streamlit" / "config.toml").read_text())
-    for colour in theme["theme"]["chartCategoricalColors"]:
+    for colour in _theme()["theme"]["chartCategoricalColors"]:
         assert palette.contrast(colour, palette.PAGE) >= LINE, colour
 
 
-def test_headings_use_the_readable_primary():
-    assert palette.PRIMARY_TEXT in streamlit_style.CSS
-    assert palette.ACCENT in streamlit_style.CSS  # the active menu item
+def test_css_uses_the_accent_and_the_active_item_colours():
+    assert f"color: {palette.ACCENT}" in streamlit_style.CSS  # headings
+    assert f"background-color: {palette.ACTIVE}" in streamlit_style.CSS
+    assert f"color: {palette.ACTIVE_TEXT}" in streamlit_style.CSS
+
+
+def test_who_label_stays_readable_on_hypothesis_fills_and_llm_is_italic():
+    from app.memory.map.dot import _who
+    labels = graph_style.LABELS["uk"]
+    fill, _, ink, _ = palette.HYPOTHESIS_STYLE["refuted"]
+    assert palette.contrast(graph_style.ACTOR_COLOR["user"], fill) < TEXT  # wine on wine
+    assert f'<font color="{ink}">' in _who(labels, "hypothesis", "user", on=fill, ink=ink)
+    assert "<i>" in _who(labels, "link", "llm") and "<i>" not in _who(labels, "link", "user")

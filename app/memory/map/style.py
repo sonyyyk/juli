@@ -7,12 +7,13 @@ from app import palette
 FONT = "DejaVu Sans"
 
 # Colours come from the JULI palette (UI brief); see app/palette.py for the contrast rules.
-ACTOR_COLOR = {"user": palette.USER, "rule": palette.RULE_TEXT, "llm": palette.LLM}  # as text
-RULE_LINE = palette.RULE
+ACTOR_COLOR = {"user": palette.USER, "rule": palette.RULE, "llm": palette.LLM}  # as text
+ACTOR_ITALIC = palette.ACTOR_ITALIC  # actors also set in italics (the third actor)
+RULE_LINE = palette.STRUCTURE_LINE
 INK, MUTED_TEXT, MUTED_LINE = palette.INK, palette.MUTED_TEXT, palette.MUTED_LINE
-DARK = "#4A4A4A"  # neutral edges and their words ("tests")
-SUPPORTS_LINE, SUPPORTS_TEXT = palette.SUPPORTED_LINE, palette.SUPPORTED_TEXT
-CONTRADICTS_LINE, CONTRADICTS_TEXT = palette.REFUTED, palette.REFUTED_TEXT
+DARK = palette.NEUTRAL_LINE  # neutral edges and their words ("tests")
+SUPPORTS_LINE, SUPPORTS_TEXT = palette.SUPPORTS_LINE, palette.STATUS_TEXT["supported"]
+CONTRADICTS_LINE, CONTRADICTS_TEXT = palette.CONTRADICTS_LINE, palette.STATUS_TEXT["refuted"]
 HYPOTHESIS_STYLE = palette.HYPOTHESIS_STYLE
 STATUS_TEXT = palette.STATUS_TEXT
 FILL = {
@@ -20,8 +21,8 @@ FILL = {
     "tool_result": palette.NODE_FILL, "rules": palette.NODE_FILL,
     "evidence": palette.EVIDENCE_FILL, "observation": palette.OBSERVATION_FILL,
 }
-OBSERVATION_BORDER = palette.SAGE_LIGHT
-BACKGROUND = {"board": palette.PAGE, "export": "#FFFFFF"}
+OBSERVATION_BORDER = palette.SECONDARY
+BACKGROUND = {"board": palette.PAGE, "export": palette.PAPER}
 
 LABELS = {
     "uk": {

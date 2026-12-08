@@ -1,60 +1,85 @@
-"""The JULI palette (UI brief, 08.12.2026) — the one place for colours.
+"""The JULI palette (UI brief 2, 08.12.2026) — the one place for colours.
 
 Used by the Streamlit theme (``.streamlit/config.toml`` mirrors these values,
 a test keeps them equal), the memory graph (board and export) and the desktop
 window. No UI imports.
 
-Text must stay readable (WCAG 2.1: 4.5:1 for text, 3:1 for lines and shapes).
-Where a brief colour is too light for text or thin lines, a darker shade of
-the same hue is used for that role only (``*_TEXT``, ``*_LINE``); the
-icon yellow ``TESTING`` is never used for text on a light background.
+Only the eight brief colours below are used (plus white as the paper of the
+exported figures). Text must stay readable (WCAG 2.1: 4.5:1 for text, 3:1 for
+lines and shapes); where a role's brief colour does not pass, another colour of
+the same eight takes that role (see ``docs/ui_palette_report.md``).
 """
 
-# --- brief colours -----------------------------------------------------------------------------
-SIDEBAR = "#0B0A07"      # side menu background (dark)
-PAGE = "#F0F8EA"         # page background (light honey)
-SOFT = "#BBCEA8"         # borders, search field, soft blocks
-PRIMARY = "#748067"      # main colour: buttons, headings; incident status "resolved"
-ACCENT = "#E3D87E"       # active menu item, selection
-SAGE_LIGHT = "#8A9879"   # icon gradient, start ("JULI is starting" page, logo)
-SAGE_DARK = "#5C6852"    # icon gradient, end
+# --- the brief colours ---------------------------------------------------------------------------
+WINE = "#280003"    # accent; refuted ✗; active menu item; the start page
+BROWN = "#2D1513"   # body text
+UMBER = "#322A23"   # secondary text
+FOREST = "#3B5443"  # side menu; supported ✓
+SAGE = "#89977A"    # secondary elements (decorative borders only: 2.1:1 on the page)
+CREAM = "#D7D9B1"   # page background; side menu text
+STRAW = "#D1D49B"   # fields, borders, table headers, graph nodes
+LIME = "#CACF85"    # active menu item text; testing ?
+BRIEF = (WINE, BROWN, UMBER, FOREST, SAGE, CREAM, STRAW, LIME)
+PAPER = "#FFFFFF"   # background of exported figures (print), not a UI colour
 
-SUPPORTED = "#A8C686"    # ✓
-TESTING = "#F0EC57"      # ? (also proposed / inconclusive in counters)
-REFUTED = "#E4572E"      # ✗
+# --- roles ---------------------------------------------------------------------------------------
+SIDEBAR, SIDEBAR_TEXT = FOREST, CREAM          # 5.70:1
+ACTIVE, ACTIVE_TEXT = WINE, LIME               # active menu item, 11.70:1
+SIDEBAR_FIELD = UMBER   # fields in the side menu: CREAM text on STRAW would be 1.06:1
+SIDEBAR_CONTROL = LIME  # selected radio / checkbox in the side menu (WINE: 2.32:1)
+PAGE = CREAM
+SOFT = STRAW            # fields, borders, table headers
+SECONDARY = SAGE
+INK = BROWN             # body text
+INK_SECONDARY = UMBER   # secondary text
+ACCENT = WINE           # buttons, headings, links, selection
+ON_ACCENT = CREAM       # text on ACCENT (13.24:1)
 
-USER = "#7B3F9E"         # "who made the step": the user (kept from the reference figure)
-LLM = "#A35300"          # "who made the step": the LLM (>= 4.5:1 on every light fill)
+SUPPORTED = FOREST      # ✓
+TESTING = LIME          # ? (also proposed / inconclusive in counters)
+REFUTED = WINE          # ✗
+# Text on a status fill (badges, table cells, hypothesis nodes).
+ON_STATUS = {"supported": CREAM, "testing": BROWN, "refuted": LIME}
+# A status word on a light background. LIME is 1.13:1 on the page, so "testing"
+# as text is UMBER (the "?" mark goes with it).
+STATUS_TEXT = {"supported": FOREST, "refuted": WINE, "testing": UMBER}
+# "Resolved" incident: a neutral badge (not a hypothesis status colour).
+RESOLVED, ON_RESOLVED = STRAW, BROWN
 
-# --- derived shades (same hue, darker only where contrast requires it) -------------------------
-INK = "#0B0A07"          # body text on light backgrounds
-ON_STATUS = "#111111"    # text on a status-coloured fill (>= 5.1:1 on all three)
-PRIMARY_TEXT = "#6A745E"  # PRIMARY for text, links and buttons with white text (>= 4.5:1)
-RULE = PRIMARY           # "who made the step": rule — lines and borders
-RULE_TEXT = PRIMARY_TEXT  # ... and its text
-SUPPORTED_LINE = "#7E9464"  # the "supports" arrow (>= 3:1 on white and PAGE)
-SUPPORTED_TEXT = "#63754F"  # supported as text (>= 4.5:1)
-REFUTED_TEXT = "#C04927"    # refuted as text (>= 4.5:1); REFUTED itself is fine for lines
-TESTING_TEXT = "#73712A"    # a readable olive for "testing" words on light backgrounds
-MUTED_TEXT = "#5F5F5F"      # withdrawn links, secondary words
-MUTED_LINE = "#8A8A8A"      # structural lines ("has")
+# "Who made the step". Only two hues of the eight are readable as text on light
+# fills (green FOREST and the dark WINE / BROWN / UMBER), so the LLM is also set
+# in italics (graph and legend) to keep the three actors apart.
+USER = WINE
+RULE = FOREST
+LLM = UMBER
+ACTOR_ITALIC = {"llm"}
 
-# Fills of the other graph nodes: light, so dark text and actor colours stay readable.
-NODE_FILL = "#FFFFFF"
-OBSERVATION_FILL = "#F4F8F0"
-EVIDENCE_FILL = "#FBF7DC"
-NEUTRAL_FILL = "#ECEFE6"    # proposed / inconclusive hypotheses
+# Graph lines (>= 3:1 on the page and on paper).
+SUPPORTS_LINE = FOREST
+CONTRADICTS_LINE = WINE
+STRUCTURE_LINE = UMBER  # action -> result -> evidence, node borders
+MUTED_LINE = UMBER      # "has", withdrawn links (thin or dashed)
+MUTED_TEXT = UMBER
+NEUTRAL_LINE = BROWN    # "tests" edges and the "why" words
+
+# Graph node fills: light, so dark text and actor colours stay readable.
+NODE_FILL = STRAW
+OBSERVATION_FILL = CREAM
+EVIDENCE_FILL = STRAW
+NEUTRAL_FILL = CREAM    # proposed / inconclusive hypotheses
 
 # Hypothesis status -> (fill, border, text, mark). Same colours on the board, in the
 # export, in tables and in the incident list.
 HYPOTHESIS_STYLE = {
-    "supported": (SUPPORTED, SUPPORTED_TEXT, ON_STATUS, "✓"),
-    "testing": (TESTING, TESTING_TEXT, ON_STATUS, "?"),
-    "refuted": (REFUTED, REFUTED_TEXT, ON_STATUS, "✗"),
-    "proposed": (NEUTRAL_FILL, SAGE_LIGHT, INK, ""),
-    "inconclusive": (NEUTRAL_FILL, SAGE_DARK, INK, "?"),
+    "supported": (SUPPORTED, SUPPORTED, ON_STATUS["supported"], "✓"),
+    "testing": (TESTING, UMBER, ON_STATUS["testing"], "?"),  # LIME edge: 1.13:1 on the page
+    "refuted": (REFUTED, REFUTED, ON_STATUS["refuted"], "✗"),
+    "proposed": (NEUTRAL_FILL, SAGE, INK, ""),
+    "inconclusive": (NEUTRAL_FILL, UMBER, INK, "?"),
 }
-STATUS_TEXT = {"supported": SUPPORTED_TEXT, "refuted": REFUTED_TEXT, "testing": TESTING_TEXT}
+
+# Dashboard chart lines: CPU, RAM, Disk, then more series (each >= 3:1 on the page).
+CHART = [FOREST, WINE, UMBER, BROWN]
 
 
 def contrast(foreground: str, background: str) -> float:

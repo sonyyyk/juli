@@ -11,7 +11,7 @@ import textwrap
 
 from app.memory.map.graph import MemoryGraph, Node
 from app.memory.map.style import (
-    ACTOR_COLOR, BACKGROUND, CONTRADICTS_LINE, CONTRADICTS_TEXT, DARK, FILL, FONT,
+    ACTOR_COLOR, ACTOR_ITALIC, BACKGROUND, CONTRADICTS_LINE, CONTRADICTS_TEXT, DARK, FILL, FONT,
     HYPOTHESIS_STYLE, INK, LABELS, MUTED_LINE, MUTED_TEXT, OBSERVATION_BORDER, RULE_LINE,
     STATUS_TEXT, SUPPORTS_LINE, SUPPORTS_TEXT,
 )
@@ -66,7 +66,8 @@ def title_html(graph: MemoryGraph, lang: str = "uk") -> str:
     moment = parse_utc(graph.created_at)
     date = moment.strftime("%d.%m.%Y") if moment else "?"
     legend = " · ".join(
-        f'<span style="color:{ACTOR_COLOR[actor]};font-weight:600">'
+        f'<span style="color:{ACTOR_COLOR[actor]};font-weight:600'
+        f'{";font-style:italic" if actor in ACTOR_ITALIC else ""}">'
         f'{_e(labels["actor"][actor])}</span>'
         for actor in ("user", "rule", "llm") if actor in graph.actors)
     step = (f' · {_e(labels["step"].format(step=graph.step, total=graph.total_steps))}'
@@ -140,7 +141,7 @@ def _node_attrs(node: Node, labels: dict, highlight: bool) -> str:
                                                       HYPOTHESIS_STYLE["proposed"])
         status = f'<b>{_e(data["status"].upper())} {mark}</b>'.replace(" </b>", "</b>")
         body = _wrapped(f"«{data['statement']}»", 30, 4) + [
-            status, _who(labels, "hypothesis", data["by"], on=fill)]
+            status, _who(labels, "hypothesis", data["by"], on=fill, ink=text)]
         return _attrs(shape="hexagon", fillcolor=fill, color=line, fontcolor=text,
                       penwidth=max(width, 2.0), label=_html(head, body), margin="0.05,0.02")
 
@@ -250,8 +251,8 @@ def _title(graph: MemoryGraph, labels: dict) -> str:
     date = moment.strftime("%d.%m.%Y") if moment else "?"
     title = f"<b>{_e(labels['title'].format(title=graph.title, date=date))}</b>"
     actors = [actor for actor in ("user", "rule", "llm") if actor in graph.actors]
-    legend = [f'<font color="{ACTOR_COLOR[actor]}"><b>{_e(labels["actor"][actor])}</b></font>'
-              for actor in actors]
+    legend = [f'<font color="{ACTOR_COLOR[actor]}"><b>{_italic(actor, _e(labels["actor"][actor]))}'
+              f'</b></font>' for actor in actors]
     if not legend:
         body = []
     elif _INLINE_RUNS.get():
@@ -264,9 +265,15 @@ def _title(graph: MemoryGraph, labels: dict) -> str:
     return _html(title, body)[1:-1]
 
 
-def _who(labels: dict, role: str, actor: str | None, on: str | None = None) -> str:
+def _italic(actor: str | None, text: str) -> str:
+    return f"<i>{text}</i>" if actor in ACTOR_ITALIC else text
+
+
+def _who(labels: dict, role: str, actor: str | None, on: str | None = None,
+         ink: str = INK) -> str:
     """Who made the step, in the actor's colour; on a fill where that colour is
-    not readable (< 4.5:1, e.g. purple on a red hypothesis) in plain ink."""
+    not readable (< 4.5:1, e.g. wine on a wine-red hypothesis) in ``ink``, the
+    text colour of that fill."""
     if not actor:
         return ""
     text = labels["by"].get(role, {}).get(actor)
@@ -274,8 +281,8 @@ def _who(labels: dict, role: str, actor: str | None, on: str | None = None) -> s
         return ""
     color = ACTOR_COLOR.get(actor, DARK)
     if on is not None and contrast(color, on) < 4.5:
-        color = INK
-    return f'<font color="{color}">{_e(text)}</font>'
+        color = ink
+    return f'<font color="{color}">{_italic(actor, _e(text))}</font>'
 
 
 def _joined(*runs: str) -> list[str] | str:

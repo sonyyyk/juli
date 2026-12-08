@@ -12,22 +12,26 @@ from app.config import PROJECT_ROOT
 
 ICON = PROJECT_ROOT / "assets" / "icons" / "juli.svg"
 
-# Streamlit Markdown colour names, mapped to palette colours in config.toml.
+# Streamlit Markdown badge colours, mapped to palette colours in config.toml
+# (badge = {colour}BackgroundColor fill with {colour}TextColor text).
 STATUS_MARKDOWN = {"supported": "green", "refuted": "red", "testing": "yellow"}
-INCIDENT_STATUS_MARKDOWN = {"resolved": "blue"}  # blueColor = PRIMARY
+INCIDENT_STATUS_MARKDOWN = {"resolved": "blue"}  # blue = palette.RESOLVED
 
 CSS = f"""<style>
 h1, h2, h3,
 [data-testid="stHeading"] h1, [data-testid="stHeading"] h2, [data-testid="stHeading"] h3,
 [data-testid="stHeading"] h1 *, [data-testid="stHeading"] h2 *, [data-testid="stHeading"] h3 * {{
-  color: {palette.PRIMARY_TEXT} !important;
+  color: {palette.ACCENT} !important;
 }}
 [data-testid="stSidebarNav"] a[aria-current="page"],
 [data-testid="stSidebarNav"] a[aria-current="page"]:hover {{
-  background-color: {palette.ACCENT} !important;
+  background-color: {palette.ACTIVE} !important;
 }}
 [data-testid="stSidebarNav"] a[aria-current="page"] span {{
-  color: {palette.SIDEBAR} !important; font-weight: 600;
+  color: {palette.ACTIVE_TEXT} !important; font-weight: 600;
+}}
+button[kind="primary"], button[kind="primary"] * {{
+  color: {palette.ON_ACCENT} !important;
 }}
 </style>"""
 
@@ -41,11 +45,11 @@ def apply() -> None:
 
 def incident_label_markdown(title: str, date: str, status: str, supported: int,
                             refuted: int, open_count: int) -> str:
-    """The incident list row with coloured status marks (Streamlit Markdown)."""
-    status_text = (f":{INCIDENT_STATUS_MARKDOWN[status]}[{status}]"
+    """The incident list row with status badges (Streamlit Markdown): colour and mark."""
+    status_text = (f":{INCIDENT_STATUS_MARKDOWN[status]}-badge[{status}]"
                    if status in INCIDENT_STATUS_MARKDOWN else status)
-    return (f"{_escape(title)} · {date} · {status_text} · :green[✓{supported}] "
-            f":red[✗{refuted}] :yellow[?{open_count}]")
+    return (f"{_escape(title)} · {date} · {status_text} · :green-badge[✓{supported}] "
+            f":red-badge[✗{refuted}] :yellow-badge[?{open_count}]")
 
 
 def status_cell_style(value: object) -> str:

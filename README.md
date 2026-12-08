@@ -254,7 +254,7 @@ writes, migrates or creates it.
   evidence", tool); each row shows `✓ supported ✗ refuted ? open` counters.
 - **Graph:** incident, observations (several as one group, e.g.
   `Спостереження (8): CPU 100% → 1.9%`), hypotheses (hexagons coloured by
-  status), checks, tool results, evidence (notes), green `supports` / red
+  status), checks, tool results, evidence (notes), green `supports` / wine-red
   `contradicts` links with `why:`, and who made each step (user / rule / llm,
   from the journal). Vertical layout (larger) or horizontal (as in the article).
 - **Replay:** a slider over the journal; the graph is rebuilt step by step with
@@ -276,11 +276,13 @@ with its built-in Graphviz (WebAssembly, local).
 
 ## Colours
 
-All colours come from `app/palette.py` (the JULI UI brief); the Streamlit theme
-in `.streamlit/config.toml` mirrors it, so run Streamlit from the repository
-root. Hypothesis statuses look the same everywhere: supported `#A8C686`,
-testing `#F0EC57`, refuted `#E4572E`. Text uses darker shades where a brief
-colour would be below WCAG 4.5:1 (`docs/ui_palette_report.md`).
+All colours come from `app/palette.py` (the JULI UI brief 2: eight colours,
+`#280003 #2D1513 #322A23 #3B5443 #89977A #D7D9B1 #D1D49B #CACF85`); the
+Streamlit theme in `.streamlit/config.toml` mirrors it, so run Streamlit from the
+repository root. Hypothesis statuses look the same everywhere, always with their
+mark: supported ✓ `#3B5443`, testing ? `#CACF85`, refuted ✗ `#280003`. Where a
+brief colour would be below WCAG 4.5:1 for a role, another colour of the same
+eight takes it (`docs/ui_palette_report.md`).
 
 ## Desktop app (window "JULI")
 

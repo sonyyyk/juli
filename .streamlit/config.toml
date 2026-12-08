@@ -1,37 +1,48 @@
-# JULI theme (UI brief, 08.12.2026). Values mirror app/palette.py; a test keeps
+# JULI theme (UI brief 2, 08.12.2026). Values mirror app/palette.py; a test keeps
 # them equal. Read when Streamlit runs from the repository root (README, desktop app).
+# Status colours are shown as badges ({colour}BackgroundColor + {colour}TextColor).
 
 [theme]
 base = "light"
-primaryColor = "#6A745E"            # PRIMARY_TEXT: buttons with white text, links (>= 4.5:1)
-backgroundColor = "#F0F8EA"         # PAGE
-secondaryBackgroundColor = "#BBCEA8"  # SOFT: search fields, soft blocks
-textColor = "#0B0A07"               # INK
-borderColor = "#BBCEA8"             # SOFT
-linkColor = "#6A745E"
-dataframeHeaderBackgroundColor = "#BBCEA8"
-greenColor = "#A8C686"              # SUPPORTED
-greenTextColor = "#63754F"          # SUPPORTED_TEXT
-redColor = "#E4572E"                # REFUTED
-redTextColor = "#C04927"            # REFUTED_TEXT
-yellowColor = "#F0EC57"             # TESTING (never as text on a light background)
-yellowTextColor = "#73712A"         # TESTING_TEXT
-blueColor = "#748067"               # PRIMARY, used for the incident status "resolved"
-blueTextColor = "#6A745E"           # PRIMARY_TEXT
-# CPU, Disk, RAM, then more series; every line >= 3:1 on PAGE
-chartCategoricalColors = ["#5C6852", "#8C6D12", "#C04927", "#7B3F9E", "#7E9464"]
+primaryColor = "#280003"            # ACCENT (WINE): buttons, links, selection
+backgroundColor = "#D7D9B1"         # PAGE (CREAM)
+secondaryBackgroundColor = "#D1D49B"  # SOFT (STRAW): fields, soft blocks
+textColor = "#2D1513"               # INK (BROWN), 11.76:1
+borderColor = "#D1D49B"             # SOFT
+linkColor = "#280003"               # ACCENT, 13.24:1
+dataframeHeaderBackgroundColor = "#D1D49B"  # SOFT
+dataframeHeaderTextColor = "#2D1513"        # INK
+greenColor = "#3B5443"              # SUPPORTED
+greenBackgroundColor = "#3B5443"
+greenTextColor = "#D7D9B1"          # ON_STATUS supported, 5.70:1
+redColor = "#280003"                # REFUTED
+redBackgroundColor = "#280003"
+redTextColor = "#CACF85"            # ON_STATUS refuted, 11.70:1
+yellowColor = "#CACF85"             # TESTING
+yellowBackgroundColor = "#CACF85"
+yellowTextColor = "#2D1513"         # ON_STATUS testing, 10.40:1
+blueColor = "#D1D49B"               # RESOLVED (neutral badge; also st.info)
+blueBackgroundColor = "#D1D49B"
+blueTextColor = "#2D1513"           # ON_RESOLVED, 11.07:1
+# CPU, RAM, Disk, then more series (palette.CHART); every line >= 3:1 on PAGE
+chartCategoricalColors = ["#3B5443", "#280003", "#322A23", "#2D1513"]
 
 [theme.sidebar]
-backgroundColor = "#0B0A07"         # SIDEBAR
-textColor = "#F0F8EA"               # PAGE (18:1)
-primaryColor = "#E3D87E"            # ACCENT: active item, selection
-secondaryBackgroundColor = "#23251D"  # dark fields: light text stays readable
-borderColor = "#BBCEA8"             # SOFT
-greenColor = "#A8C686"
-greenTextColor = "#A8C686"          # 10.4:1 on SIDEBAR
-redColor = "#E4572E"
-redTextColor = "#E4572E"            # 5.4:1 on SIDEBAR
-yellowColor = "#F0EC57"
-yellowTextColor = "#F0EC57"         # status mark only, 15.9:1 on SIDEBAR
-blueColor = "#748067"
-blueTextColor = "#748067"           # "resolved" on SIDEBAR: PRIMARY itself, 4.74:1
+backgroundColor = "#3B5443"         # SIDEBAR (FOREST)
+textColor = "#D7D9B1"               # SIDEBAR_TEXT (CREAM), 5.70:1
+primaryColor = "#CACF85"            # SIDEBAR_CONTROL (LIME): selected radio / checkbox
+secondaryBackgroundColor = "#322A23"  # SIDEBAR_FIELD (UMBER): CREAM text 9.69:1
+borderColor = "#D1D49B"             # SOFT
+linkColor = "#CACF85"
+greenColor = "#3B5443"
+greenBackgroundColor = "#3B5443"
+greenTextColor = "#D7D9B1"
+redColor = "#280003"
+redBackgroundColor = "#280003"
+redTextColor = "#CACF85"
+yellowColor = "#CACF85"
+yellowBackgroundColor = "#CACF85"
+yellowTextColor = "#2D1513"
+blueColor = "#D1D49B"
+blueBackgroundColor = "#D1D49B"
+blueTextColor = "#2D1513"
