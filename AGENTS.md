@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0 and memory steps M1–M2 (updated 2026-11-07, on top of commit `d21a71c`). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0 and memory steps M1–M2 (updated 2026-12-08 from `docs/STATUS_2026-12-08.md`, on top of commit `875b225`). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -73,6 +73,8 @@ Implemented:
 - Streamlit dashboard with snapshot charts and a chat panel.
 - Dataset collection, sanitization, and validation utilities.
 - Dependencies pinned in `requirements.txt` / `requirements-dev.txt`; README.
+- Memory step M1 (`docs/MEMORY_DATA_MODEL_v1.md`, `app/memory/`): schema version 2 (nine tables, automatic pre-migration backup), dataclass models, and a repository that enforces invariants 1–7 as guards (allowed transitions, actor rights, evidence conditions) and journals every change in `memory_events`.
+- Memory step M2: `main.py incident open / start / list / show / close / reopen` (actor `user`, host context collected automatically).
 
 Partially implemented:
 
@@ -80,17 +82,18 @@ Partially implemented:
 - Monitoring: threshold and temporal analysis plus PSI. Baseline-based detection, the USE Method, and the Four Golden Signals are not implemented. PSI is read live and not stored in snapshots.
 - Agent Core orchestration: conversation over the monitoring context only. The LLM cannot call tools; there is no Diagnostic Planner.
 - Collector operation: manual start from the terminal; no systemd service.
-- Memory (`docs/MEMORY_DATA_MODEL_v1.md`, step M1 of M7): schema version 2 (nine tables, automatic pre-migration backup), dataclass models, and a repository that enforces invariants 1–7 as guards (allowed transitions, actor rights, evidence conditions) and journals every change in `memory_events`. Step M2: `main.py incident open / start / list / show / close / reopen` (actor `user`, host context collected automatically). Diagnostics and chat do not write to memory yet.
 
 Not implemented:
 
 - Incident Management (Significance Evaluation → Incident).
-- Memory steps M3–M7: persisting real tool runs, hypothesis status rules, Incident Chat (D6), Evaluation and Consolidation, retrieval.
+- Memory steps M3–M7 (not started): persisting real tool runs, hypothesis status rules, Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has the low-level methods they will use (`record_tool_result`, `plan_action`, `add_evidence`, `create_knowledge`, `list_recommendable_knowledge`, …), but nothing calls them yet: tools, diagnostics and chat do not write to memory.
 - Outcome, Evaluation, and Knowledge Extraction.
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 532 passed, 47 subtests passed (23 test files, run on 2026-11-07).
+Tests: `.venv/bin/python -m pytest -q` → 532 passed, 47 subtests passed (23 test files, run on 2026-12-08).
+
+Real database `data/juli.db` (2026-12-08): schema version 2; 1393 snapshots (2026-10-06 … 2026-11-03, the Collector has not run since); memory tables hold 1 incident and 3 events.
 
 ## Development rules
 
