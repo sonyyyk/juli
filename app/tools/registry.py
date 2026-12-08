@@ -1,6 +1,7 @@
 
 from typing import Any, Callable
 
+from app.tools.network.get_network_io import get_network_io
 from app.tools.processes.get_process_info import get_process_info
 from app.tools.processes.list_processes import list_processes
 from app.tools.processes.list_top_processes import list_top_processes
@@ -20,6 +21,7 @@ TOOL_REGISTRY: dict[str, Callable[..., dict[str, Any]]] = {
     "list_processes": list_processes,
     "list_top_processes": list_top_processes,
     "get_process_info": get_process_info,
+    "get_network_io": get_network_io,
 }
 
 
@@ -91,6 +93,13 @@ TOOL_METADATA: dict[str, dict[str, Any]] = {
                 "description": "Process ID.",
             },
         },
+    },
+    "get_network_io": {
+        "category": "network",
+        "description": "Read cumulative network I/O counters of non-loopback interfaces "
+                       "and their link speed (a rate needs two readings).",
+        "operation": "read",
+        "parameters": {},
     },
 }
 

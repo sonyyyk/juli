@@ -58,7 +58,7 @@ Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app 
 Implemented:
 
 - Read-only tools with a unified result (`make_tool_result`; `success` / `partial` / `error`, `data=None` on error): CPU, memory, disk, aggregated system state (`partial` when one part fails), Linux PSI, process list, top processes by CPU (measured over 1 s) or memory, process info (CPU measured over 1 s).
-- Tool registry with 8 read-only tools (metadata may declare `choices`, `minimum`, `maximum` for parameters).
+- Tool registry with 9 read-only tools (incl. `get_network_io`, Network category) (metadata may declare `choices`, `minimum`, `maximum` for parameters).
 - SQLite snapshot Collector; a failed cycle is logged and skipped, snapshots are written only on full success.
 - Central configuration (`app/config.py`, `app/llm/config.py`) through `JULI_*` environment variables.
 - Schema versioning: `ensure_schema()` with `PRAGMA user_version`, migration 1 = `system_snapshots`.
@@ -71,6 +71,7 @@ Implemented:
 - Context Builder: compact monitoring context for the LLM with a character limit.
 - Agent Core with a local Ollama provider (`qwen3.5:4b` by default, explicit `think`, `num_ctx`, `temperature`, `seed`, token usage).
 - Streamlit dashboard with snapshot charts and a chat panel, and the **Memory Map** page `app/pages/memory.py` (decision D7, read-only `mode=ro`): incident list with search / filters, graph (Graphviz DOT rendered by Streamlit's built-in WebAssembly Graphviz), Replay over `memory_events` with the statuses of each moment, details, cross-incident hypothesis search. Graph code: `app/memory/map/` (`reader`, `graph`, `dot`, `style`); export `main.py memory graph <incident> --out .svg|.png|.dot` (needs the `dot` program for svg/png).
+- UI-1a "living bloom" (`docs/ui1a_report.md`): navigation strip, home page with one sentence about the system and a five-circle bloom refreshed every 10 s (`app/ui/`), ordinary JULI chat column (no memory writes), local OFL fonts in `app/static/fonts/`, pages `home` / `memory` / `monitoring` behind `app/dashboard.py` (router).
 - Dataset collection, sanitization, and validation utilities.
 - Dependencies pinned in `requirements.txt` / `requirements-dev.txt` / `requirements-desktop.txt` (pywebview 6.2.1 + PySide6 6.12.0); README.
 - UI palette (UI brief 2, `docs/ui_palette_report.md`): only the eight brief colours, defined once in `app/palette.py` (WCAG-checked roles, status badges with ✓ ? ✗); Streamlit theme `.streamlit/config.toml` mirrors it (tested).
@@ -83,7 +84,7 @@ Implemented:
 
 Partially implemented:
 
-- Tool Layer: tools exist for 2 of the 7 categories (System, Processes). Services (empty package), Network, Containers, Filesystem, and Logs have no tools. Read and Action Tools are separated only because no Action Tools exist yet.
+- Tool Layer: tools exist for 3 of the 7 categories (System, Processes, Network: `get_network_io`). Services (empty package), Containers, Filesystem, and Logs have no tools. Read and Action Tools are separated only because no Action Tools exist yet.
 - Monitoring: threshold and temporal analysis plus PSI. Baseline-based detection, the USE Method, and the Four Golden Signals are not implemented. PSI is read live and not stored in snapshots.
 - Agent Core orchestration: conversation over the monitoring context only. The LLM cannot call tools; there is no Diagnostic Planner.
 - Collector operation: manual `main.py collect`, or the systemd user timer in `deploy/systemd/` (`collect --once` every 10 s, only while the user is logged in; no linger). The timer is installed and enabled by the user.
@@ -96,7 +97,7 @@ Not implemented:
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 795 passed, 47 subtests passed (35 test files, run on 2026-12-08).
+Tests: `.venv/bin/python -m pytest -q` → 853 passed, 47 subtests passed (38 test files, run on 2026-12-08 after UI-1a).
 
 Real database `data/juli.db` (2026-12-08): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 1 incident and 3 events.
 

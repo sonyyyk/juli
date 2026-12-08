@@ -91,6 +91,43 @@ CHART_SERIES = {  # series -> (colour, dash pattern, width)
 CHART = [colour for colour, _, _ in CHART_SERIES.values()]
 
 
+# --- UI-1 "living bloom" (spec v2): dark canvas, wine navigation, brown JULI column ---------------
+# The brief-2 roles above stay for the Memory Map board and exported figures (light "paper").
+CANVAS = FOREST                 # the central area
+CANVAS_GLOW = (CREAM, 0.06)     # a soft radial lightening: a palette colour with transparency
+NAV = WINE                      # the narrow navigation (76 px)
+JULI_COLUMN = BROWN             # the JULI chat column (420 px)
+TEXT = CREAM                    # text on all three: 5.70 / 13.24 / 11.76
+LIVE = LIME                     # accent, links, "live" indicators: 5.04 on the canvas
+# Muted text keeps >= 4.5:1: on the canvas CREAM needs opacity >= .84, so secondary text there is
+# set apart by size and weight instead; in the JULI column and the navigation .62 is enough.
+MUTED_OPACITY = {"canvas": 0.86, "juli": 0.62, "nav": 0.62}
+FIELD = UMBER                   # input fields (CREAM text 9.69)
+FIELD_BORDER = STRAW            # field edges: 5.37 on the canvas, 11.07 on the JULI column
+USER_BUBBLE = (CREAM, 0.08)     # the user's message: a quiet plate in the JULI column
+BLOOM = {  # the five live circles: colour and the opacity range (low load -> high load)
+    "cpu": LIME, "memory": SAGE, "disk": CREAM, "pressure": STRAW, "network": BROWN,
+}
+BLOOM_OPACITY = (0.5, 0.8)
+BLOOM_CORE, BLOOM_CORE_DOT = BROWN, LIME
+PAPER_FIELD = CREAM             # the light field under the Memory Map graph and the charts
+
+
+def rgba(colour: str, alpha: float) -> str:
+    """A palette colour with transparency, for CSS (``rgba(215,217,177,0.06)``)."""
+    value = colour.lstrip("#")
+    red, green, blue = (int(value[index:index + 2], 16) for index in (0, 2, 4))
+    return f"rgba({red},{green},{blue},{alpha:g})"
+
+
+def blend(colour: str, alpha: float, background: str) -> str:
+    """The solid colour a translucent ``colour`` shows on ``background`` (for contrast)."""
+    top, under = colour.lstrip("#"), background.lstrip("#")
+    mixed = (round(alpha * int(top[i:i + 2], 16) + (1 - alpha) * int(under[i:i + 2], 16))
+             for i in (0, 2, 4))
+    return "#" + "".join(f"{channel:02X}" for channel in mixed)
+
+
 def contrast(foreground: str, background: str) -> float:
     """WCAG 2.1 contrast ratio of two ``#RRGGBB`` colours (1.0 to 21.0)."""
     def luminance(colour: str) -> float:

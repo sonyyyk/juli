@@ -15,13 +15,18 @@ from app.memory.map.dot import BOARD_FONT_CSS, title_html, to_dot
 from app.memory.map.graph import build_graph, event_node_id
 from app.memory.map.reader import MemoryMapError, MemoryReader, filter_incidents
 from app.memory.models import parse_utc
+from app import palette
 from app import streamlit_style as style
 
 STATUS_ORDER = ["open", "investigating", "resolved", "unresolved"]
+# The board is drawn for a light background (brief-2 colours): on the dark canvas it sits on
+# a light "paper" field without a frame, the graph title on the same field.
 GRAPH_CSS = """<style>
 [data-testid='stGraphVizChart'] svg text{%s !important}
-.juli-title{font-size:1.05rem;line-height:1.5;margin:0 0 .2rem 0}
-</style>""" % BOARD_FONT_CSS
+[data-testid='stGraphVizChart']{background:%s;border-radius:0 0 18px 18px;padding:6px 10px 12px}
+.juli-title{font-size:1.05rem;line-height:1.5;margin:0;background:%s;color:%s;
+  border-radius:18px 18px 0 0;padding:14px 18px 4px}
+</style>""" % (BOARD_FONT_CSS, palette.PAPER_FIELD, palette.PAPER_FIELD, palette.INK)
 
 st.set_page_config(page_title="JULI Memory", page_icon=str(style.ICON), layout="wide")
 style.apply()

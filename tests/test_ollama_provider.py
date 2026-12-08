@@ -299,3 +299,13 @@ def test_thinking_not_supported_from_payload_error():
     with patch("app.llm.ollama.urlopen", return_value=BytesIO(b'{"error":"model does not support thinking"}')):
         result = OllamaProvider().generate(messages())
     assert result.error.code == "THINKING_NOT_SUPPORTED"
+
+
+def test_think_can_be_set_for_one_request():
+    config = OllamaConfig(think=False)
+    with patch("app.llm.ollama.urlopen", return_value=response()) as urlopen:
+        OllamaProvider(config).generate([{"role": "user", "content": "hi"}], think=True)
+    assert json.loads(urlopen.call_args.args[0].data.decode("utf-8"))["think"] is True
+    with patch("app.llm.ollama.urlopen", return_value=response()) as urlopen:
+        OllamaProvider(OllamaConfig(think=True)).generate([{"role": "user", "content": "hi"}])
+    assert json.loads(urlopen.call_args.args[0].data.decode("utf-8"))["think"] is True  # config

@@ -65,4 +65,7 @@ class LLMProvider(Protocol):
     """Small interface implemented by local model providers."""
 
     def generate(self, messages: list[ChatMessage]) -> LLMResult:
-        """Generate a response to a list of role-tagged chat messages."""
+        """Generate a response to a list of role-tagged chat messages.
+
+        Providers may also accept ``think: bool | None`` (per request reasoning);
+        callers pass it only when it is set."""

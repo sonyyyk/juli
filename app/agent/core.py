@@ -19,6 +19,7 @@ MONITORING_CONTEXT_HEADER = "Monitoring context (deterministic summary from JULI
 DEFAULT_SYSTEM_PROMPT = """You are JULI, a local Linux diagnostic assistant.
 Your name is simply JULI. Never expand it, explain it as an acronym, or invent what the
 letters stand for. When asked your name or who you are, answer that you are JULI.
+The user is a different person, not JULI: never call the user JULI or address them by your name.
 Use the supplied Monitoring context as evidence. Distinguish observed facts from hypotheses.
 Missing or unavailable data is unknown, never zero. An anomaly is not automatically an incident.
 Correlation or semantic similarity does not establish causality. PSI is additional context and is
@@ -81,8 +82,12 @@ class AgentCore:
         self,
         user_message: str,
         monitoring_result: dict[str, object] | None = None,
+        think: bool | None = None,
     ) -> dict[str, object]:
-        """Analyze one user message and return a structured agent result."""
+        """Analyze one user message and return a structured agent result.
+
+        ``think`` turns the model's reasoning on or off for this request only;
+        None keeps the provider's configuration."""
         if not isinstance(user_message, str) or not user_message.strip():
             return {
                 "status": "error",
@@ -131,7 +136,8 @@ class AgentCore:
         self._last_messages = deepcopy(messages)
 
         try:
-            result = self.provider.generate(messages)
+            result = (self.provider.generate(messages) if think is None
+                      else self.provider.generate(messages, think=think))
         except Exception:  # Providers should return LLMResult, but isolate adapters too.
             logger.exception("LLM provider raised an unexpected error")
             result = LLMResult(

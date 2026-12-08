@@ -1,40 +1,65 @@
-# JULI theme (UI brief 2, 08.12.2026). Values mirror app/palette.py; a test keeps
-# them equal. Read when Streamlit runs from the repository root (README, desktop app).
-# Status colours are shown as badges ({colour}BackgroundColor + {colour}TextColor).
+# JULI theme: UI spec v2 "living bloom" (dark canvas) with the brief-2 status badges.
+# Values mirror app/palette.py; a test keeps them equal. Read when Streamlit runs from the
+# repository root (README, desktop app). Fonts are local files in app/static/fonts (OFL),
+# served by Streamlit itself: nothing is loaded from the internet.
+
+[server]
+enableStaticServing = true
+
+[client]
+toolbarMode = "minimal"
+
+[[theme.fontFaces]]
+family = "Unbounded"
+url = "app/static/fonts/Unbounded-Variable.ttf"   # variable weight 200-900
+weight = "200 900"
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-Regular.ttf"
+weight = 400
+
+[[theme.fontFaces]]
+family = "IBM Plex Sans"
+url = "app/static/fonts/IBMPlexSans-Medium.ttf"
+weight = 500
 
 [theme]
-base = "light"
-primaryColor = "#280003"            # ACCENT (WINE): buttons, links, selection
-backgroundColor = "#D7D9B1"         # PAGE (CREAM)
-secondaryBackgroundColor = "#D1D49B"  # SOFT (STRAW): fields, soft blocks
-textColor = "#2D1513"               # INK (BROWN), 11.76:1
-borderColor = "#3B5443"             # BORDER (FOREST): fields, tables, dividers, 5.70:1
-dataframeBorderColor = "#3B5443"    # BORDER
+base = "dark"
+font = "IBM Plex Sans"
+headingFont = "Unbounded"
+primaryColor = "#CACF85"            # LIVE (LIME): toggles, links, selection; 5.04:1 on CANVAS
+backgroundColor = "#3B5443"         # CANVAS (FOREST)
+secondaryBackgroundColor = "#322A23"  # FIELD (UMBER): CREAM text 9.69:1
+textColor = "#D7D9B1"               # TEXT (CREAM), 5.70:1 on CANVAS
+borderColor = "#D1D49B"             # FIELD_BORDER (STRAW): 5.37:1 on CANVAS
+dataframeBorderColor = "#89977A"    # SAGE: table grid lines (decorative)
 showWidgetBorder = true
-linkColor = "#280003"               # ACCENT, 13.24:1
-dataframeHeaderBackgroundColor = "#D1D49B"  # SOFT
-dataframeHeaderTextColor = "#2D1513"        # INK
-greenColor = "#3B5443"              # SUPPORTED
+linkColor = "#CACF85"               # LIVE
+dataframeHeaderBackgroundColor = "#2D1513"  # BROWN
+dataframeHeaderTextColor = "#D7D9B1"        # CREAM, 11.76:1
+greenColor = "#3B5443"              # SUPPORTED (badges: colour + mark)
 greenBackgroundColor = "#3B5443"
-greenTextColor = "#D7D9B1"          # ON_STATUS supported, 5.70:1
+greenTextColor = "#D7D9B1"          # 5.70:1
 redColor = "#280003"                # REFUTED
 redBackgroundColor = "#280003"
-redTextColor = "#CACF85"            # ON_STATUS refuted, 11.70:1
+redTextColor = "#CACF85"            # 11.70:1
 yellowColor = "#CACF85"             # TESTING
 yellowBackgroundColor = "#CACF85"
-yellowTextColor = "#2D1513"         # ON_STATUS testing, 10.40:1
+yellowTextColor = "#2D1513"         # 10.40:1
 blueColor = "#D1D49B"               # RESOLVED (neutral badge; also st.info)
 blueBackgroundColor = "#D1D49B"
-blueTextColor = "#2D1513"           # ON_RESOLVED, 11.07:1
-# CPU, RAM, Disk (palette.CHART; the dashboard draws RAM dashed); every line >= 3:1 on PAGE
+blueTextColor = "#2D1513"           # 11.07:1
+# CPU, RAM, Disk (palette.CHART); the chart sits on a light paper field (>= 3:1 on CREAM)
 chartCategoricalColors = ["#3B5443", "#322A23", "#280003"]
 
 [theme.sidebar]
-backgroundColor = "#3B5443"         # SIDEBAR (FOREST)
-textColor = "#D7D9B1"               # SIDEBAR_TEXT (CREAM), 5.70:1
-primaryColor = "#CACF85"            # SIDEBAR_CONTROL (LIME): selected radio / checkbox
-secondaryBackgroundColor = "#322A23"  # SIDEBAR_FIELD (UMBER): CREAM text 9.69:1
-borderColor = "#D1D49B"             # SOFT
+# Only the Memory Map uses the sidebar (filters and the incident list).
+backgroundColor = "#2D1513"         # JULI_COLUMN (BROWN)
+textColor = "#D7D9B1"               # 11.76:1
+primaryColor = "#CACF85"            # LIVE, 10.40:1
+secondaryBackgroundColor = "#322A23"  # FIELD
+borderColor = "#D1D49B"             # FIELD_BORDER, 11.07:1
 linkColor = "#CACF85"
 greenColor = "#3B5443"
 greenBackgroundColor = "#3B5443"

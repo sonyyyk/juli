@@ -25,7 +25,8 @@ class OllamaProvider:
     def __init__(self, config: OllamaConfig | None = None) -> None:
         self.config = config or OllamaConfig.from_environment()
 
-    def generate(self, messages: list[ChatMessage]) -> LLMResult:
+    def generate(self, messages: list[ChatMessage], think: bool | None = None) -> LLMResult:
+        """``think`` overrides JULI_OLLAMA_THINK for this request (None: the configured value)."""
         invalid = _validate_messages(messages)
         if invalid is not None:
             return self._error("INVALID_REQUEST", invalid)
@@ -34,7 +35,7 @@ class OllamaProvider:
             "model": self.config.model,
             "messages": messages,
             "stream": False,
-            "think": self.config.think,
+            "think": self.config.think if think is None else bool(think),
             "options": self.config.options(),
         }).encode("utf-8")
         request = Request(

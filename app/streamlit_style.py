@@ -18,29 +18,17 @@ ICON = PROJECT_ROOT / "assets" / "icons" / "juli.svg"
 STATUS_MARKDOWN = {"supported": "green", "refuted": "red", "testing": "yellow"}
 INCIDENT_STATUS_MARKDOWN = {"resolved": "blue"}  # blue = palette.RESOLVED
 
+# What the window frame (app/ui/frame.py) does not cover: text on primary buttons
+# (the primary colour is the light LIME, so the text is dark).
 CSS = f"""<style>
-h1, h2, h3,
-[data-testid="stHeading"] h1, [data-testid="stHeading"] h2, [data-testid="stHeading"] h3,
-[data-testid="stHeading"] h1 *, [data-testid="stHeading"] h2 *, [data-testid="stHeading"] h3 * {{
-  color: {palette.ACCENT} !important;
-}}
-[data-testid="stSidebarNav"] a[aria-current="page"],
-[data-testid="stSidebarNav"] a[aria-current="page"]:hover {{
-  background-color: {palette.ACTIVE} !important;
-}}
-[data-testid="stSidebarNav"] a[aria-current="page"] span {{
-  color: {palette.ACTIVE_TEXT} !important; font-weight: 600;
-}}
 button[kind="primary"], button[kind="primary"] * {{
-  color: {palette.ON_ACCENT} !important;
+  color: {palette.BROWN} !important;
 }}
 </style>"""
 
 
 def apply() -> None:
-    """Logo and CSS; call once per page after ``st.set_page_config``."""
-    if Path(ICON).exists():
-        st.logo(str(ICON), size="large")
+    """Page CSS; call once per page after ``st.set_page_config``."""
     st.markdown(CSS, unsafe_allow_html=True)
 
 
@@ -65,7 +53,15 @@ def usage_chart(frame: pd.DataFrame, x: str = "timestamp") -> alt.Chart:
         strokeWidth=alt.StrokeWidth("series:N", legend=None,
                                     scale=alt.Scale(domain=series, range=list(widths))),
         tooltip=[x, "series:N", alt.Tooltip("%:Q", format=".1f")],
-    ).properties(height=360)
+    ).properties(height=360).configure(
+        # drawn on a light "paper" field: the series colours are dark (>= 3:1 on CREAM)
+        background=palette.PAPER_FIELD, padding=16,
+    ).configure_axis(
+        labelColor=palette.INK, titleColor=palette.INK, gridColor=palette.STRAW,
+        domainColor=palette.UMBER, tickColor=palette.UMBER,
+        labelFont="IBM Plex Sans", titleFont="IBM Plex Sans",
+    ).configure_legend(labelColor=palette.INK, labelFont="IBM Plex Sans",
+    ).configure_view(stroke=None)
 
 
 def incident_label_markdown(title: str, date: str, status: str, supported: int,

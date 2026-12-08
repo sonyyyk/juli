@@ -427,3 +427,55 @@ def test_list_top_processes_smoke_on_this_system():
 
     assert result["status"] in ("success", "partial")
     assert len(result["data"]["processes"]) <= 3
+
+
+# --- get_network_io (Network category) ---------------------------------------------------------
+
+from app.tools.network import get_network_io as network_module  # noqa: E402
+from app.tools import registry  # noqa: E402
+
+
+def test_network_io_sums_non_loopback_interfaces(monkeypatch):
+    counters = {
+        "lo": SimpleNamespace(**dict.fromkeys(network_module.COUNTERS, 1000)),
+        "eth0": SimpleNamespace(**dict.fromkeys(network_module.COUNTERS, 10)),
+        "wlan0": SimpleNamespace(**dict.fromkeys(network_module.COUNTERS, 5)),
+    }
+    stats = {"lo": SimpleNamespace(isup=True, speed=0, flags="up,loopback"),
+             "eth0": SimpleNamespace(isup=True, speed=1000, flags="up,running"),
+             "wlan0": SimpleNamespace(isup=False, speed=0, flags="")}
+    monkeypatch.setattr(network_module.psutil, "net_io_counters", lambda pernic: counters)
+    monkeypatch.setattr(network_module.psutil, "net_if_stats", lambda: stats)
+    result = network_module.get_network_io()
+    assert result["status"] == "success" and result["error"] is None
+    data = result["data"]
+    assert data["bytes_recv"] == 15 and data["bytes_sent"] == 15  # loopback left out
+    assert data["interfaces"] == ["eth0", "wlan0"] and data["interfaces_up"] == ["eth0"]
+    assert data["link_speed_mbps"] == 1000 and isinstance(data["monotonic_seconds"], float)
+
+
+def test_network_io_unknown_speed_is_none_not_zero(monkeypatch):
+    counters = {"wlan0": SimpleNamespace(**dict.fromkeys(network_module.COUNTERS, 5))}
+    monkeypatch.setattr(network_module.psutil, "net_io_counters", lambda pernic: counters)
+    monkeypatch.setattr(network_module.psutil, "net_if_stats",
+                        lambda: {"wlan0": SimpleNamespace(isup=True, speed=0, flags="up")})
+    assert network_module.get_network_io()["data"]["link_speed_mbps"] is None
+
+
+def test_network_io_error_has_no_data(monkeypatch):
+    def broken(pernic):
+        raise OSError("no /proc/net/dev")
+    monkeypatch.setattr(network_module.psutil, "net_io_counters", broken)
+    result = network_module.get_network_io()
+    assert result["status"] == "error" and result["data"] is None
+    assert result["error"]["code"] == "NETWORK_READ_ERROR"
+
+
+def test_network_io_is_a_registered_read_tool():
+    assert registry.get_tool("get_network_io") is network_module.get_network_io
+    metadata = registry.get_tool_metadata("get_network_io")
+    assert metadata["operation"] == "read" and metadata["category"] == "network"
+    from app.memory.evidence_summary import summarize_tool_result
+    text = summarize_tool_result("get_network_io", "success",
+                                 {"bytes_recv": 2**21, "bytes_sent": 2**20, "interfaces": ["a"]})
+    assert text == "Network counters since boot over 1 interfaces: received 2.0 MiB, sent 1.0 MiB"

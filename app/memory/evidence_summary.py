@@ -109,6 +109,18 @@ def _pid(item: dict[str, Any]) -> str:
     return str(pid) if _is_int(pid) else "unknown"
 
 
+def _network(data: dict[str, Any]) -> str:
+    received, sent = data.get("bytes_recv"), data.get("bytes_sent")
+    interfaces = data.get("interfaces")
+    count = len(interfaces) if isinstance(interfaces, list) else None
+    return (f"Network counters since boot over {count if count is not None else 'unknown'} "
+            f"interfaces: received {_mib(received)}, sent {_mib(sent)}")
+
+
+def _mib(value: Any) -> str:
+    return f"{value / 2**20:.1f} MiB" if _is_int(value) else "unknown"
+
+
 def _process(data: dict[str, Any]) -> str:
     pid = data.get("pid")
     name = data.get("name")
@@ -128,6 +140,7 @@ _FORMATTERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "get_cpu_usage": _cpu,
     "get_memory_usage": _memory,
     "get_disk_usage": _disk,
+    "get_network_io": _network,
     "get_system_state": _state,
     "get_system_pressure": _pressure,
     "list_processes": _processes,

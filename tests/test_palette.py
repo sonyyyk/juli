@@ -10,6 +10,7 @@ import pytest
 from app import palette
 from app import streamlit_style
 from app.memory.map import style as graph_style
+from app.ui import frame
 
 PROJECT = Path(__file__).resolve().parent.parent
 TEXT, LINE = 4.5, 3.0  # WCAG 2.1: text, graphical objects
@@ -32,8 +33,11 @@ def test_only_brief_colours():
                if name.isupper() and isinstance(value, str) and value.startswith("#")}
     assert colours - BRIEF == {palette.PAPER}  # white paper of exported figures only
     for text in ((PROJECT / ".streamlit" / "config.toml").read_text(),
-                 streamlit_style.CSS):
+                 streamlit_style.CSS, frame.CSS):
         assert set(re.findall(r"#[0-9A-F]{6}", text)) <= BRIEF
+        # translucent colours too: rgba() of one of the eight (e.g. the canvas glow)
+        for red, green, blue in re.findall(r"rgba\((\d+),(\d+),(\d+),", text):
+            assert f"#{int(red):02X}{int(green):02X}{int(blue):02X}" in BRIEF
 
 
 def test_brief_roles():
@@ -99,19 +103,39 @@ def test_testing_lime_is_never_text_on_light_backgrounds():
     assert palette.TESTING not in graph_style.STATUS_TEXT.values()
 
 
+def test_living_bloom_roles():
+    """UI spec v2: canvas FOREST, navigation WINE, JULI column BROWN, light text, LIME accent."""
+    assert (palette.CANVAS, palette.NAV, palette.JULI_COLUMN) == ("#3B5443", "#280003", "#2D1513")
+    assert (palette.TEXT, palette.LIVE) == ("#D7D9B1", "#CACF85")
+    assert palette.CANVAS_GLOW == ("#D7D9B1", 0.06)  # instead of #46634f (not in the palette)
+    assert set(palette.BLOOM.values()) <= BRIEF
+    for place, background in (("canvas", palette.CANVAS), ("juli", palette.JULI_COLUMN),
+                              ("nav", palette.NAV)):
+        assert palette.contrast(palette.TEXT, background) >= TEXT, place
+        muted = palette.blend(palette.TEXT, palette.MUTED_OPACITY[place], background)
+        assert palette.contrast(muted, background) >= TEXT, place
+    for background in (palette.CANVAS, palette.JULI_COLUMN):
+        assert palette.contrast(palette.LIVE, background) >= TEXT
+        assert palette.contrast(palette.FIELD_BORDER, background) >= LINE
+    assert palette.contrast(palette.TEXT, palette.FIELD) >= TEXT
+    bubble = palette.blend(palette.USER_BUBBLE[0], palette.USER_BUBBLE[1], palette.JULI_COLUMN)
+    assert palette.contrast(palette.TEXT, bubble) >= TEXT
+
+
 def test_streamlit_theme_matches_the_palette():
     theme = _theme()
     main, side = theme["theme"], theme["theme"]["sidebar"]
+    assert main["base"] == "dark"
     assert (main["backgroundColor"], main["secondaryBackgroundColor"], main["textColor"]) == (
-        palette.PAGE, palette.SOFT, palette.INK)
-    assert main["primaryColor"] == main["linkColor"] == palette.ACCENT
-    assert main["dataframeHeaderBackgroundColor"] == palette.SOFT
-    assert main["borderColor"] == main["dataframeBorderColor"] == palette.BORDER
-    assert main["showWidgetBorder"] is True
+        palette.CANVAS, palette.FIELD, palette.TEXT)
+    assert main["primaryColor"] == main["linkColor"] == palette.LIVE
+    assert main["borderColor"] == palette.FIELD_BORDER and main["showWidgetBorder"] is True
+    assert (main["dataframeHeaderBackgroundColor"], main["dataframeHeaderTextColor"]) == (
+        palette.BROWN, palette.TEXT)
     assert main["chartCategoricalColors"] == palette.CHART
     assert (side["backgroundColor"], side["textColor"], side["primaryColor"],
-            side["secondaryBackgroundColor"]) == (palette.SIDEBAR, palette.SIDEBAR_TEXT,
-                                                  palette.SIDEBAR_CONTROL, palette.SIDEBAR_FIELD)
+            side["secondaryBackgroundColor"]) == (palette.JULI_COLUMN, palette.TEXT,
+                                                  palette.LIVE, palette.FIELD)
     badges = {"green": "supported", "red": "refuted", "yellow": "testing"}
     for section in (main, side):
         for colour, status in badges.items():
@@ -123,13 +147,12 @@ def test_streamlit_theme_matches_the_palette():
         for colour in (*badges, "blue"):
             assert palette.contrast(section[f"{colour}TextColor"],
                                     section[f"{colour}BackgroundColor"]) >= TEXT, colour
-    assert palette.contrast(main["textColor"], main["backgroundColor"]) >= TEXT
-    assert palette.contrast(main["textColor"], main["secondaryBackgroundColor"]) >= TEXT
-    assert palette.contrast(main["linkColor"], main["backgroundColor"]) >= TEXT
-    assert palette.contrast(palette.ON_ACCENT, main["primaryColor"]) >= TEXT  # button text
-    assert palette.contrast(side["textColor"], side["backgroundColor"]) >= TEXT
-    assert palette.contrast(side["textColor"], side["secondaryBackgroundColor"]) >= TEXT
-    assert palette.contrast(side["linkColor"], side["backgroundColor"]) >= TEXT
+        assert palette.contrast(section["textColor"], section["backgroundColor"]) >= TEXT
+        assert palette.contrast(section["textColor"], section["secondaryBackgroundColor"]) >= TEXT
+        assert palette.contrast(section["linkColor"], section["backgroundColor"]) >= TEXT
+        assert palette.contrast(section["borderColor"], section["backgroundColor"]) >= LINE
+    # primary buttons: dark text on the light LIME (streamlit_style.CSS)
+    assert palette.contrast(palette.BROWN, main["primaryColor"]) >= TEXT
 
 
 def test_status_cells_and_incident_labels():
@@ -162,8 +185,9 @@ def test_desktop_start_page_is_wine_with_a_large_icon():
 
 
 def test_dashboard_chart_lines_are_visible_and_distinct():
+    # the chart is drawn on the light paper field (usage_chart configures the background)
     for colour in _theme()["theme"]["chartCategoricalColors"]:
-        assert palette.contrast(colour, palette.PAGE) >= LINE, colour
+        assert palette.contrast(colour, palette.PAPER_FIELD) >= LINE, colour
     styles = list(palette.CHART_SERIES.values())
     assert len({(colour, tuple(dash)) for colour, dash, _ in styles}) == 3
     # the two near-black hues (Disk, RAM) differ by the dash pattern
@@ -179,6 +203,7 @@ def test_usage_chart_uses_the_series_styles():
     assert encoding["color"]["scale"]["range"] == [c for c, _, _ in palette.CHART_SERIES.values()]
     assert encoding["strokeDash"]["scale"]["range"] == [d for _, d, _ in
                                                         palette.CHART_SERIES.values()]
+    assert spec["config"]["background"] == palette.PAPER_FIELD
 
 
 def test_borders_are_visible():
@@ -187,10 +212,14 @@ def test_borders_are_visible():
     assert palette.contrast(palette.SAGE, palette.PAGE) < LINE  # why SAGE is not the border
 
 
-def test_css_uses_the_accent_and_the_active_item_colours():
-    assert f"color: {palette.ACCENT}" in streamlit_style.CSS  # headings
-    assert f"background-color: {palette.ACTIVE}" in streamlit_style.CSS
-    assert f"color: {palette.ACTIVE_TEXT}" in streamlit_style.CSS
+def test_frame_css_uses_the_roles():
+    css = frame.CSS
+    assert f"background: {palette.NAV}" in css and f"background: {palette.JULI_COLUMN}" in css
+    assert palette.rgba(*palette.CANVAS_GLOW) in css and f"), {palette.CANVAS}" in css
+    assert f"width: {frame.NAV_WIDTH}px" in css and f"width: {frame.JULI_WIDTH}px" in css
+    assert (frame.NAV_WIDTH, frame.JULI_WIDTH) == (76, 420)
+    assert "font-family: Unbounded" in css and "'IBM Plex Sans'" in css
+    assert "text-transform: uppercase" not in css
 
 
 def test_who_label_stays_readable_on_hypothesis_fills_and_llm_is_italic():

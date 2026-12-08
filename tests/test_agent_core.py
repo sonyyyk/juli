@@ -285,3 +285,25 @@ def test_system_prompt_gives_the_name_without_any_expansion():
     # The model repeated an expansion that the prompt itself used to contain.
     assert "Just Understanding" not in prompt
     assert "(" not in prompt.split(".")[0]
+
+
+class ThinkingProvider(FakeProvider):
+    def generate(self, messages, think=None):
+        self.calls.append((messages, think))
+        return self.result
+
+
+def test_think_is_passed_only_when_set():
+    provider = ThinkingProvider()
+    agent = AgentCore(provider=provider, monitoring_provider=lambda: {"status": "success"})
+    agent.handle_message("hi", think=True)
+    agent.handle_message("hi again")
+    assert [think for _, think in provider.calls] == [True, None]
+    plain = FakeProvider()  # a provider without the think argument still works
+    AgentCore(provider=plain, monitoring_provider=lambda: {"status": "success"}).handle_message("x")
+    assert len(plain.calls) == 1
+
+
+def test_prompt_says_the_user_is_not_juli():
+    from app.agent.core import DEFAULT_SYSTEM_PROMPT
+    assert "never call the user JULI" in DEFAULT_SYSTEM_PROMPT
