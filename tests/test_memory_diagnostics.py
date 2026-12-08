@@ -325,3 +325,55 @@ def test_summaries_never_guess(tool, data, expected):
 def test_the_diagnostics_module_does_not_import_the_llm():
     source = open(diagnostics.__file__, encoding="utf-8").read()
     assert "app.llm" not in source and "app.agent" not in source
+
+
+# --- M4.1: choices and limits, top-process summaries ------------------------------------
+
+
+@pytest.mark.parametrize("parameters, message", [
+    ({"sort_by": "disk"}, "must be one of cpu, memory"),
+    ({"limit": "0"}, "must be from 1 to 50"),
+    ({"limit": 51}, "must be from 1 to 50"),
+])
+def test_choices_and_limits_are_validated(parameters, message):
+    with pytest.raises(ValueError, match=message):
+        validate_parameters("list_top_processes", parameters)
+
+
+def test_optional_parameters_may_be_omitted():
+    assert validate_parameters("list_top_processes", {}) == {}
+    assert validate_parameters("list_top_processes", {"sort_by": "memory", "limit": "5"}) == {
+        "sort_by": "memory", "limit": 5}
+
+
+TOP = {"sort_by": "cpu", "interval_seconds": 1.0, "process_count": 493, "processes": [
+    {"pid": 4242 + i, "name": "yes", "cpu_percent": 99.0 - i, "memory_rss_bytes": 1024 ** 2}
+    for i in range(7)]}
+
+
+def test_top_cpu_summary_names_the_top_five():
+    assert summarize_tool_result("list_top_processes", "success", TOP) == (
+        "Top 5 of 493 processes by CPU over 1.0 s (100% = one core): yes (pid 4242) 99.0%, "
+        "yes (pid 4243) 98.0%, yes (pid 4244) 97.0%, yes (pid 4245) 96.0%, yes (pid 4246) 95.0%")
+
+
+def test_top_memory_and_unknown_values():
+    data = {"sort_by": "memory", "process_count": 2, "processes": [
+        {"pid": 1, "name": "ollama", "memory_rss_bytes": 512 * 1024 ** 2},
+        {"pid": None, "name": "", "memory_rss_bytes": None}]}
+    assert summarize_tool_result("list_top_processes", "partial", data) == (
+        "Top 2 of 2 processes by memory (RSS): ollama (pid 1) 512.00 MiB, "
+        "unknown (pid unknown) unknown (partial result)")
+    assert summarize_tool_result("list_top_processes", "success", {"processes": []}) == (
+        "Top 0 of unknown processes by CPU over unknown s (100% = one core): none")
+    assert summarize_tool_result("list_top_processes", "success",
+                                 {**TOP, "processes": [{"pid": 1, "name": "x",
+                                                        "cpu_percent": None}]}).endswith(
+        "x (pid 1) unknown")
+
+
+def test_process_info_summary_includes_measured_cpu():
+    assert summarize_tool_result("get_process_info", "success", {
+        "pid": 4242, "name": "yes", "status": "running", "cpu_percent": 99.5,
+        "cpu_percent_interval_seconds": 1.0, "memory_rss_bytes": 2 * 1024 ** 2,
+    }) == "Process 4242 (yes): running, CPU 99.5% over 1.0 s, RSS 2.00 MiB"

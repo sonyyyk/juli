@@ -127,7 +127,7 @@ def validate_parameters(tool_name: str, parameters: Mapping[str, object]) -> dic
             if spec.get("required"):
                 raise ValueError(f"{tool_name} needs the parameter {name!r}")
             continue
-        arguments[name] = _convert(tool_name, name, spec.get("type"), parameters[name])
+        arguments[name] = _convert(tool_name, name, spec, parameters[name])
     return arguments
 
 
@@ -145,17 +145,28 @@ def parse_parameter_pairs(pairs: list[str] | None) -> dict[str, str]:
     return parsed
 
 
-def _convert(tool_name: str, name: str, kind: object, value: object) -> object:
+def _convert(tool_name: str, name: str, spec: Mapping[str, Any], value: object) -> object:
+    kind = spec.get("type")
     if kind == "integer":
         if isinstance(value, int) and not isinstance(value, bool):
-            return value
-        if isinstance(value, str) and _INTEGER.fullmatch(value.strip()):
-            return int(value.strip())
-        raise ValueError(f"{tool_name} parameter {name!r} must be an integer, got {value!r}")
+            number = value
+        elif isinstance(value, str) and _INTEGER.fullmatch(value.strip()):
+            number = int(value.strip())
+        else:
+            raise ValueError(f"{tool_name} parameter {name!r} must be an integer, got {value!r}")
+        low, high = spec.get("minimum"), spec.get("maximum")
+        if (low is not None and number < low) or (high is not None and number > high):
+            raise ValueError(f"{tool_name} parameter {name!r} must be from {low} to {high}, "
+                             f"got {number}")
+        return number
     if kind == "string":
-        if isinstance(value, str):
-            return value
-        raise ValueError(f"{tool_name} parameter {name!r} must be a string, got {value!r}")
+        if not isinstance(value, str):
+            raise ValueError(f"{tool_name} parameter {name!r} must be a string, got {value!r}")
+        choices = spec.get("choices")
+        if choices is not None and value not in choices:
+            raise ValueError(f"{tool_name} parameter {name!r} must be one of "
+                             f"{', '.join(choices)}, got {value!r}")
+        return value
     raise ValueError(f"{tool_name} parameter {name!r} has an unsupported type {kind!r}")
 
 

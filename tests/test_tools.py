@@ -6,6 +6,7 @@ import pytest
 
 from app.tools.processes import get_process_info as process_info_module
 from app.tools.processes import list_processes as list_processes_module
+from app.tools.processes import list_top_processes as top_module
 from app.tools.result import make_tool_result
 from app.tools.system import cpu, disk, memory
 from app.tools.system import state as system_state
@@ -222,6 +223,7 @@ def test_get_process_info_success_shape(monkeypatch):
     process.memory_info.return_value = SimpleNamespace(rss=100, vms=200)
     process.create_time.return_value = 1700000000.0
     monkeypatch.setattr(process_info_module.psutil, "Process", lambda pid: process)
+    monkeypatch.setattr(process_info_module.time, "sleep", lambda seconds: None)
 
     result = process_info_module.get_process_info(42)
 
@@ -271,3 +273,157 @@ def test_list_processes_success_and_partial(monkeypatch):
     assert result["error"]["code"] == "ACCESS_DENIED"
     assert result["data"]["process_count"] == 1
     assert result["data"]["inaccessible_count"] == 1
+
+
+# --- M4.1: CPU per process ------------------------------------------------------------
+
+
+def test_get_process_info_measures_cpu_over_an_interval(monkeypatch):
+    """A single psutil reading without an interval is always 0.0 (M4.1, Q2)."""
+    events = []
+    process = MagicMock()
+    process.pid = 42
+    process.name.return_value = "yes"
+    process.status.return_value = "running"
+    readings = iter([0.0, 99.5])
+    process.cpu_percent.side_effect = lambda interval=None: (
+        events.append(("cpu", interval)) or next(readings))
+    process.memory_info.return_value = SimpleNamespace(rss=100, vms=200)
+    process.create_time.return_value = 1700000000.0
+    monkeypatch.setattr(process_info_module.psutil, "Process", lambda pid: process)
+    monkeypatch.setattr(process_info_module.time, "sleep",
+                        lambda seconds: events.append(("sleep", seconds)))
+
+    data = process_info_module.get_process_info(42)["data"]
+
+    assert events == [("cpu", None), ("sleep", 1.0), ("cpu", None)]
+    assert (data["cpu_percent"], data["cpu_percent_interval_seconds"]) == (99.5, 1.0)
+    assert "one CPU core" in data["cpu_percent_scale"]
+
+
+def test_get_process_info_process_exits_during_the_interval(monkeypatch):
+    process = MagicMock()
+    process.cpu_percent.side_effect = [0.0, psutil.NoSuchProcess(42)]
+    monkeypatch.setattr(process_info_module.psutil, "Process", lambda pid: process)
+    monkeypatch.setattr(process_info_module.time, "sleep", lambda seconds: None)
+
+    result = process_info_module.get_process_info(42)
+
+    assert (result["status"], result["error"]["code"]) == ("error", "PROCESS_NOT_FOUND")
+
+
+class FakeProcess:
+    def __init__(self, pid, name, cpu, rss, first=None, later=None, status="running"):
+        self.pid, self._name, self._cpu, self._rss = pid, name, cpu, rss
+        self._first, self._later, self._status = first, later, status
+        self.readings = 0
+
+    def cpu_percent(self, interval=None):
+        self.readings += 1
+        if self.readings == 1:
+            if self._first:
+                raise self._first
+            return 0.0
+        if self._later:
+            raise self._later
+        return self._cpu
+
+    def oneshot(self):
+        from contextlib import nullcontext
+        return nullcontext()
+
+    def memory_info(self):
+        return SimpleNamespace(rss=self._rss)
+
+    def name(self):
+        return self._name
+
+    def status(self):
+        return self._status
+
+
+@pytest.fixture
+def top(monkeypatch):
+    sleeps = []
+
+    def install(processes):
+        monkeypatch.setattr(top_module.psutil, "process_iter", lambda: iter(processes))
+        monkeypatch.setattr(top_module.psutil, "cpu_count", lambda: 20)
+        monkeypatch.setattr(top_module.time, "sleep", sleeps.append)
+        return top_module.list_top_processes
+    install.sleeps = sleeps
+    return install
+
+
+def test_list_top_processes_sorts_by_cpu_after_one_interval(top):
+    processes = [FakeProcess(1, "systemd", 0.0, 10), FakeProcess(4242, "yes", 99.0, 5),
+                 FakeProcess(4243, "yes", 98.7, 5), FakeProcess(7, "ollama", 1.5, 900)]
+    result = top(processes)(limit=2)
+
+    assert top.sleeps == [1.0]
+    assert all(process.readings == 2 for process in processes)
+    data = result["data"]
+    assert result["status"] == "success"
+    assert [item["pid"] for item in data["processes"]] == [4242, 4243]
+    assert (data["process_count"], data["cpu_count"], data["interval_seconds"]) == (4, 20, 1.0)
+    assert data["processes"][0] == {"pid": 4242, "name": "yes", "status": "running",
+                                    "cpu_percent": 99.0, "memory_rss_bytes": 5}
+
+
+def test_list_top_processes_by_memory(top):
+    result = top([FakeProcess(1, "a", 50.0, 10), FakeProcess(2, "b", 1.0, 900)])(
+        sort_by="memory", limit=10)
+
+    assert [item["name"] for item in result["data"]["processes"]] == ["b", "a"]
+
+
+def test_list_top_processes_skips_exited_and_counts_inaccessible(top):
+    processes = [
+        FakeProcess(1, "gone-early", 0, 1, first=psutil.NoSuchProcess(1)),
+        FakeProcess(2, "gone-later", 0, 1, later=psutil.NoSuchProcess(2)),
+        FakeProcess(3, "secret", 0, 1, first=psutil.AccessDenied(3)),
+        FakeProcess(4, "secret2", 0, 1, later=psutil.AccessDenied(4)),
+        FakeProcess(5, "visible", 2.0, 1),
+    ]
+    result = top(processes)()
+
+    assert result["status"] == "partial"
+    assert result["error"]["code"] == "ACCESS_DENIED"
+    assert result["data"]["inaccessible_count"] == 2
+    assert [item["name"] for item in result["data"]["processes"]] == ["visible"]
+
+
+def test_list_top_processes_never_turns_unknown_cpu_into_zero(top):
+    result = top([FakeProcess(1, "odd", float("nan"), 1), FakeProcess(2, "busy", 3.0, 1)])()
+
+    processes = result["data"]["processes"]
+    assert [item["name"] for item in processes] == ["busy", "odd"]
+    assert processes[1]["cpu_percent"] is None
+
+
+@pytest.mark.parametrize("kwargs", [{"sort_by": "disk"}, {"limit": 0}, {"limit": 51},
+                                    {"limit": True}, {"limit": "5"}])
+def test_list_top_processes_rejects_invalid_parameters(top, kwargs):
+    result = top([])(**kwargs)
+
+    assert (result["status"], result["data"], result["error"]["code"]) == (
+        "error", None, "INVALID_PARAMETER")
+    assert top.sleeps == []
+
+
+def test_list_top_processes_is_a_registered_read_tool():
+    from app.tools.registry import get_tool, get_tool_metadata
+
+    assert get_tool("list_top_processes") is top_module.list_top_processes
+    metadata = get_tool_metadata("list_top_processes")
+    assert metadata["operation"] == "read"
+    assert metadata["parameters"]["sort_by"]["choices"] == ["cpu", "memory"]
+    assert (metadata["parameters"]["limit"]["minimum"],
+            metadata["parameters"]["limit"]["maximum"]) == (1, 50)
+
+
+def test_list_top_processes_smoke_on_this_system():
+    result = top_module.list_top_processes(limit=3)
+
+    assert result["status"] in ("success", "partial")
+    assert len(result["data"]["processes"]) <= 3

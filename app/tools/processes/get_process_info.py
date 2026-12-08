@@ -1,7 +1,12 @@
+import time
 
 import psutil
 
 from app.tools.result import make_tool_result
+
+# CPU is measured over this interval: a single psutil reading without an
+# interval is always 0.0, which would claim an idle process (M4.1, Q2).
+CPU_SAMPLE_SECONDS = 1.0
 
 
 def get_process_info(pid: int) -> dict:
@@ -19,6 +24,10 @@ def get_process_info(pid: int) -> dict:
 
     try:
         process = psutil.Process(pid)
+        # Measured outside oneshot(): its cache would make both readings equal.
+        process.cpu_percent(interval=None)
+        time.sleep(CPU_SAMPLE_SECONDS)
+        cpu_percent = process.cpu_percent(interval=None)
 
         with process.oneshot():
             memory_info = process.memory_info()
@@ -27,7 +36,9 @@ def get_process_info(pid: int) -> dict:
                 "pid": process.pid,
                 "name": process.name(),
                 "status": process.status(),
-                "cpu_percent": process.cpu_percent(interval=None),
+                "cpu_percent": cpu_percent,
+                "cpu_percent_interval_seconds": CPU_SAMPLE_SECONDS,
+                "cpu_percent_scale": "percent of one CPU core (100 = one full core)",
                 "memory_rss_bytes": memory_info.rss,
                 "memory_vms_bytes": memory_info.vms,
                 "create_time": process.create_time(),

@@ -26,10 +26,12 @@ hypothesis status rules exist; chat does not write to memory yet.
 
 ### Implemented
 
-- **Read-only tools** (7, all `operation: read`) in a registry: `get_cpu_usage`,
+- **Read-only tools** (8, all `operation: read`) in a registry: `get_cpu_usage`,
   `get_memory_usage`, `get_disk_usage`, `get_system_state`, `get_system_pressure`
-  (Linux PSI), `list_processes`, `get_process_info`. All return one result shape
-  (`success` / `partial` / `error`, `data=None` on error).
+  (Linux PSI), `list_processes`, `list_top_processes` (top N by CPU measured over
+  1 s, or by memory), `get_process_info` (CPU measured over 1 s). All return one
+  result shape (`success` / `partial` / `error`, `data=None` on error). Process
+  CPU is the percent of one core (100 = one full core).
 - **Collector**: stores CPU / RAM / disk snapshots in SQLite; a failed cycle is
   logged and skipped, no values are invented.
 - **Configuration** through `JULI_*` environment variables, and **schema
@@ -153,6 +155,7 @@ Inside an incident under investigation you can run read checks (memory step M3):
 ```bash
 .venv/bin/python main.py incident check <id> get_disk_usage
 .venv/bin/python main.py incident check <id> get_process_info --param pid=1234 --no-payload
+.venv/bin/python main.py incident check <id> list_top_processes --param limit=5 --param sort_by=cpu
 .venv/bin/python main.py incident check <id> get_disk_usage --hypothesis <hyp_id>
 ```
 
@@ -171,8 +174,8 @@ Hypotheses and evidence links (memory step M4):
 ```bash
 .venv/bin/python main.py incident hypothesis add <id> "Journal logs fill the disk"   # English
 .venv/bin/python main.py incident hypothesis list <id>
-.venv/bin/python main.py incident link <evidence> supports <hypothesis>
-.venv/bin/python main.py incident link <evidence> contradicts <hypothesis> [--reason TEXT]
+.venv/bin/python main.py incident link <evidence> supports <hypothesis> --reason "20 yes processes at 99% CPU"
+.venv/bin/python main.py incident link <evidence> contradicts <hypothesis> --reason "ollama is at 0% CPU"
 .venv/bin/python main.py incident link refute <relation> --reason "Measured the wrong disk"
 .venv/bin/python main.py incident hypothesis conclude <hypothesis> inconclusive --reason TEXT
 .venv/bin/python main.py incident hypothesis retest <hypothesis> --reason TEXT
@@ -185,6 +188,20 @@ resolved by you or new evidence); contradicting evidence that is not from a
 tool blocks `supported` but does not refute. A supported / refuted /
 inconclusive hypothesis moves again only after a new link or your `retest`.
 Every status change is journaled with a reason naming the evidence and link.
+`--reason` is required for every link: your reasoning is shown as `why:` under
+the link in `incident show` (it is stored in the event journal).
+
+Monitoring data as observations (memory step M4.1):
+
+```bash
+.venv/bin/python main.py incident observe <id> --snapshot latest      # or a snapshot id
+.venv/bin/python main.py incident observe <id> --anomalies [--dry-run]
+```
+
+`--snapshot` adds the CPU, memory and disk usage of one stored snapshot;
+`--anomalies` adds every persistent series and the latest threshold anomaly
+per metric from the recent monitoring window. Observations (source `snapshot`)
+describe the symptom; they are not evidence and do not change hypotheses.
 Ids accept unique prefixes (8+ characters after `hyp_`, `ev_`, `rel_`).
 
 `<id>` is the full id or a unique prefix of at least 8 characters after

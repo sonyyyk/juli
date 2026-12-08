@@ -14,9 +14,11 @@ allowed by the specification are possible; each one is written to
 import argparse
 from collections.abc import Callable
 import json
+import sys
 from typing import Any
 
 from app.core.database import ensure_schema, get_schema_version
+from app.memory import monitoring_import
 from app.memory.diagnostics import parse_parameter_pairs, read_tool_names, run_read_check
 from app.memory.errors import InvalidTransition
 from app.memory.host_context import collect_host_context
@@ -37,7 +39,7 @@ def add_incident_parser(
     """Register ``incident`` and its subcommands on the main parser."""
     incident = subparsers.add_parser("incident", help="open, inspect and close incidents")
     commands = incident.add_subparsers(dest="incident_command", required=True,
-                                       metavar="{open,start,list,show,close,reopen,check,hypothesis,link}")
+                                       metavar="{open,start,list,show,close,reopen,check,observe,hypothesis,link}")
 
     def command(name: str, help_text: str, handler) -> argparse.ArgumentParser:
         parser = commands.add_parser(name, help=help_text)
@@ -121,8 +123,20 @@ def add_incident_parser(
                    "link refute <relation> --reason TEXT", _link)
     link.add_argument("items", nargs="+", metavar="ARG",
                       help="<evidence> supports|contradicts <hypothesis>, or refute <relation>")
-    link.add_argument("--reason", help="why (required for refute)")
+    link.add_argument("--reason", help="why you link or refute (required)")
     link.set_defaults(link_parser=link)
+
+    observe = command("observe", "add monitoring data to an incident under investigation as "
+                      "observations (source snapshot)", _observe)
+    observe.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+    source = observe.add_mutually_exclusive_group(required=True)
+    source.add_argument("--snapshot", metavar="latest|SNAPSHOT_ID",
+                        help="CPU, memory and disk usage of one stored snapshot")
+    source.add_argument("--anomalies", action="store_true",
+                        help="persistent series and the latest threshold anomaly per metric "
+                        "from the recent monitoring window")
+    observe.add_argument("--dry-run", action="store_true",
+                         help="print what would be added without writing")
 
 
 def _run(handler, args: argparse.Namespace, repository_factory) -> int:
@@ -251,10 +265,13 @@ def _hypothesis_retest(args: argparse.Namespace, repository: MemoryRepository) -
 
 def _link(args: argparse.Namespace, repository: MemoryRepository) -> int:
     items = args.items
+    if args.reason is None:
+        args.link_parser.error("the --reason option is required: say why you link or refute "
+                               "(it is shown as 'why:' in incident show)")
+    reason = _required(args.reason, "--reason")
     if items[0] == "refute":
         if len(items) != 2:
             args.link_parser.error("use: link refute <relation> --reason TEXT")
-        reason = _required(args.reason or "", "--reason")
         relation_id = repository.resolve_id("memory_relation", items[1])
         outcome = repository.refute_evidence_link(relation_id, actor=ACTOR, reason=reason)
         print(f"Link {relation_id}: asserted -> refuted")
@@ -264,12 +281,35 @@ def _link(args: argparse.Namespace, repository: MemoryRepository) -> int:
         args.link_parser.error("use: link <evidence> supports|contradicts <hypothesis>")
     evidence_id = repository.resolve_id("evidence", items[0])
     hypothesis_id = repository.resolve_id("hypothesis", items[2])
-    reason = args.reason.strip() if args.reason and args.reason.strip() else None
     outcome = repository.link_evidence(evidence_id, items[1], hypothesis_id, actor=ACTOR,
                                        reason=reason)
     print(f"Linked {outcome.relation.id}: {evidence_id} {items[1]} {hypothesis_id} "
           f"(evidential, asserted by user)")
+    print(f"  why: {_line(reason)}")
     print(format_rule_outcome(outcome))
+    return 0
+
+
+def _observe(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    incident_id = repository.resolve_incident_id(args.id)
+    if args.anomalies:
+        outcome = monitoring_import.from_anomalies(repository, incident_id, dry_run=args.dry_run)
+    else:
+        outcome = monitoring_import.from_snapshot(repository, incident_id, args.snapshot,
+                                                  dry_run=args.dry_run)
+    for warning in outcome.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if args.dry_run:
+        print(f"Would add {len(outcome.planned)} observation(s):")
+        lines = [f"  {item['freshness']:<7}  {item['statement']}  [snapshot: {item['source_ref']}]"
+                 for item in outcome.planned]
+    else:
+        print(f"Added {len(outcome.created)} observation(s):")
+        lines = [f"  {item.id}  {item.freshness:<7}  {_line(item.statement)}"
+                 f"  [snapshot: {item.source_ref}]" for item in outcome.created]
+    print("\n".join(lines) if lines else "  none")
+    if outcome.skipped_duplicates:
+        print(f"Skipped {len(outcome.skipped_duplicates)} already recorded.")
     return 0
 
 
@@ -293,6 +333,9 @@ def _show(args: argparse.Namespace, repository: MemoryRepository) -> int:
         relations={item.id: repository.list_relations("hypothesis", item.id)
                    for item in hypotheses},
         assessments={item.id: repository.assess_hypothesis(item.id) for item in hypotheses},
+        reasons=repository.relation_reasons([
+            link.id for item in hypotheses for link in repository.list_relations(
+                "hypothesis", item.id)]),
         actions=repository.list_for_incident("diagnostic_action", incident_id),
         evidence=repository.list_for_incident("evidence", incident_id),
         events=repository.list_incident_events(incident_id),
@@ -358,7 +401,7 @@ def format_rule_outcome(outcome) -> str:
 def format_incident(incident: Incident, observations: list, hypotheses: list,
                     events: list, actions: list | None = None,
                     evidence: list | None = None, relations: dict | None = None,
-                    assessments: dict | None = None) -> str:
+                    assessments: dict | None = None, reasons: dict | None = None) -> str:
     lines = [
         f"Incident {incident.id}",
         f"Title:      {_line(incident.title)}",
@@ -410,6 +453,10 @@ def format_incident(incident: Incident, observations: list, hypotheses: list,
                        else "(evidence of another incident)")
             lines.append(f"    {link.relation:<11}  {link.src_id}  {summary}  "
                          f"[{link.id} {link.status} by {link.created_by}]")
+            why = (reasons or {}).get(link.id, {})
+            lines.append(f"    {'':<11}  why: "
+                         f"{_line(why['why']) if why.get('why') else 'none recorded'}"
+                         f"{'   refuted: ' + _line(why['refuted']) if why.get('refuted') else ''}")
         checks = [action for action in actions or [] if action.hypothesis_id == item.id]
         if checks:
             lines.append("    checks: " + ", ".join(

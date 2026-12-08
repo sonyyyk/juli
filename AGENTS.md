@@ -53,12 +53,12 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0, memory steps M1–M4 and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M4.1 and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
-- Read-only tools with a unified result (`make_tool_result`; `success` / `partial` / `error`, `data=None` on error): CPU, memory, disk, aggregated system state (`partial` when one part fails), Linux PSI, process list, process info.
-- Tool registry with 7 read-only tools.
+- Read-only tools with a unified result (`make_tool_result`; `success` / `partial` / `error`, `data=None` on error): CPU, memory, disk, aggregated system state (`partial` when one part fails), Linux PSI, process list, top processes by CPU (measured over 1 s) or memory, process info (CPU measured over 1 s).
+- Tool registry with 8 read-only tools (metadata may declare `choices`, `minimum`, `maximum` for parameters).
 - SQLite snapshot Collector; a failed cycle is logged and skipped, snapshots are written only on full success.
 - Central configuration (`app/config.py`, `app/llm/config.py`) through `JULI_*` environment variables.
 - Schema versioning: `ensure_schema()` with `PRAGMA user_version`, migration 1 = `system_snapshots`.
@@ -77,6 +77,7 @@ Implemented:
 - Memory step M2: `main.py incident open / start / list / show / close / reopen` (actor `user`, host context collected automatically).
 - Memory step M3: `main.py incident check <id> <tool> [--param k=v] [--hypothesis <id>]` runs one read tool for an incident under investigation and records diagnostic action (initiator `user`) -> tool result -> evidence (actor `rule`, deterministic summary; none for an `error` result). Stored tool output is sanitized (`app/memory/sanitize.py`: own home -> `~`, other `/home/<name>` -> `/home/<user>`, user name -> `<user>`) before the 64 KiB limit. Evidence from a tool result requires an action of the same incident.
 - Memory step M4: `incident hypothesis add / list / conclude <hyp> inconclusive / retest` and `incident link <ev> supports|contradicts <hyp>` / `incident link refute <rel>` (all actor `user`). Hypothesis rules (`app/memory/hypothesis_rules.py`, actor `rule`, applied in the same transaction as the link): live tool supports only -> `supported`; tool contradicts only -> `refuted`; both -> `testing` (conflict); non-tool contradicts -> `testing`; memory-origin hypotheses need a new check (C10). Final hypotheses move back only after a new link or the user's retest (C11). `check --hypothesis` moves `proposed -> testing` when it yields evidence. LLM-created links cannot drive the rules.
+- Memory step M4.1: `list_top_processes` tool; `get_process_info` measures CPU over 1 s; `incident observe <id> --snapshot latest|<id> | --anomalies [--dry-run]` imports monitoring data as observations (`source_type = snapshot`, actor `rule`; not evidence); `incident link` requires `--reason`, kept in `memory_events` and shown as `why:` in `incident show`.
 
 Partially implemented:
 
@@ -93,7 +94,7 @@ Not implemented:
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 665 passed, 47 subtests passed (27 test files, run on 2026-12-08).
+Tests: `.venv/bin/python -m pytest -q` → 707 passed, 47 subtests passed (28 test files, run on 2026-12-08).
 
 Real database `data/juli.db` (2026-12-08): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 1 incident and 3 events.
 

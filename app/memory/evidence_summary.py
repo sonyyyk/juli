@@ -12,6 +12,7 @@ from typing import Any
 GIB = 1024 ** 3
 MIB = 1024 ** 2
 PSI_RESOURCES = ("cpu", "memory", "io")
+SUMMARY_TOP = 5
 
 
 def summarize_tool_result(tool_name: str, status: str, data: dict[str, Any] | None) -> str:
@@ -76,6 +77,38 @@ def _processes(data: dict[str, Any]) -> str:
     return text
 
 
+def _top_processes(data: dict[str, Any]) -> str:
+    """``Top 5 of 493 processes by CPU over 1.0 s (100% = one core): yes (pid 4242) 99.0%, ...``"""
+    sort_by = data.get("sort_by")
+    processes = data.get("processes")
+    processes = [item for item in processes if isinstance(item, dict)] \
+        if isinstance(processes, list) else []
+    shown = processes[:SUMMARY_TOP]
+    total = data.get("process_count")
+    total_text = str(total) if _is_int(total) else "unknown"
+    if sort_by == "memory":
+        head = f"Top {len(shown)} of {total_text} processes by memory (RSS)"
+        parts = [f"{_name(item)} (pid {_pid(item)}) "
+                 f"{_bytes(item.get('memory_rss_bytes'), MIB, 'MiB')}" for item in shown]
+    else:
+        interval = data.get("interval_seconds")
+        head = (f"Top {len(shown)} of {total_text} processes by CPU over "
+                f"{_number(interval)} s (100% = one core)")
+        parts = [f"{_name(item)} (pid {_pid(item)}) {_percent(item.get('cpu_percent'))}"
+                 for item in shown]
+    return head + (": " + ", ".join(parts) if parts else ": none")
+
+
+def _name(item: dict[str, Any]) -> str:
+    name = item.get("name")
+    return name if isinstance(name, str) and name else "unknown"
+
+
+def _pid(item: dict[str, Any]) -> str:
+    pid = item.get("pid")
+    return str(pid) if _is_int(pid) else "unknown"
+
+
 def _process(data: dict[str, Any]) -> str:
     pid = data.get("pid")
     name = data.get("name")
@@ -84,7 +117,10 @@ def _process(data: dict[str, Any]) -> str:
         f"Process {pid if _is_int(pid) else 'unknown'} "
         f"({name if isinstance(name, str) and name else 'unknown'}): "
         f"{status if isinstance(status, str) and status else 'unknown'}, "
-        f"RSS {_bytes(data.get('memory_rss_bytes'), MIB, 'MiB')}"
+        + (f"CPU {_percent(data.get('cpu_percent'))} over "
+           f"{_number(data.get('cpu_percent_interval_seconds'))} s, "
+           if "cpu_percent_interval_seconds" in data else "")
+        + f"RSS {_bytes(data.get('memory_rss_bytes'), MIB, 'MiB')}"
     )
 
 
@@ -95,6 +131,7 @@ _FORMATTERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "get_system_state": _state,
     "get_system_pressure": _pressure,
     "list_processes": _processes,
+    "list_top_processes": _top_processes,
     "get_process_info": _process,
 }
 

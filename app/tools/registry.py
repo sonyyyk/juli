@@ -3,6 +3,7 @@ from typing import Any, Callable
 
 from app.tools.processes.get_process_info import get_process_info
 from app.tools.processes.list_processes import list_processes
+from app.tools.processes.list_top_processes import list_top_processes
 from app.tools.system.cpu import get_cpu_usage
 from app.tools.system.disk import get_disk_usage
 from app.tools.system.memory import get_memory_usage
@@ -17,6 +18,7 @@ TOOL_REGISTRY: dict[str, Callable[..., dict[str, Any]]] = {
     "get_system_state": get_system_state,
     "get_system_pressure": get_system_pressure,
     "list_processes": list_processes,
+    "list_top_processes": list_top_processes,
     "get_process_info": get_process_info,
 }
 
@@ -58,9 +60,29 @@ TOOL_METADATA: dict[str, dict[str, Any]] = {
         "operation": "read",
         "parameters": {},
     },
+    "list_top_processes": {
+        "category": "processes",
+        "description": "List the processes with the highest CPU (measured over 1 s) or memory use.",
+        "operation": "read",
+        "parameters": {
+            "sort_by": {
+                "type": "string",
+                "required": False,
+                "choices": ["cpu", "memory"],
+                "description": "Sort by CPU (default) or resident memory.",
+            },
+            "limit": {
+                "type": "integer",
+                "required": False,
+                "minimum": 1,
+                "maximum": 50,
+                "description": "How many processes to return (default 10).",
+            },
+        },
+    },
     "get_process_info": {
         "category": "processes",
-        "description": "Read details about a process by PID.",
+        "description": "Read details about a process by PID (CPU measured over 1 s).",
         "operation": "read",
         "parameters": {
             "pid": {

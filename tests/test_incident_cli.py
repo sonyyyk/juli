@@ -463,7 +463,8 @@ def test_end_to_end_check_link_conflict_and_refute(cli, disk_tool):
     assert code == 0 and "status testing" in out
     first = evidence_of(incident_id)[0]
 
-    code, out, _ = cli("link", first[:11], "supports", hypothesis_id[4:12])
+    code, out, _ = cli("link", first[:11], "supports", hypothesis_id[4:12], "--reason",
+                       "Disk is above 85 percent")
     assert code == 0
     assert f"{first} supports {hypothesis_id}" in out
     assert f"{hypothesis_id}: testing -> supported by rule" in out
@@ -488,6 +489,8 @@ def test_end_to_end_check_link_conflict_and_refute(cli, disk_tool):
     assert "reason: contradicted by tool evidence" in out
     assert f"supports     {first}" in out and f"[{supports.id} refuted by user]" in out
     assert f"contradicts  {second}" in out
+    assert "why: Disk is above 85 percent   refuted: Measured the wrong disk" in out
+    assert "why: Logs are small" in out
     assert "checks: act_" in out
     assert f"-> contradicts {hypothesis_id}" in out
 
@@ -503,7 +506,7 @@ def test_refuted_link_on_final_hypothesis_needs_retest(cli, disk_tool):
     hypothesis_id = added_hypothesis(cli, incident_id)
     cli("check", incident_id, "get_disk_usage", "--no-payload")
     evidence = evidence_of(incident_id)[0]
-    cli("link", evidence, "contradicts", hypothesis_id)
+    cli("link", evidence, "contradicts", hypothesis_id, "--reason", "Process is idle")
     link = MemoryRepository().list_relations("hypothesis", hypothesis_id)[0]
 
     code, out, _ = cli("link", "refute", link.id, "--reason", "Wrong process")
@@ -537,6 +540,8 @@ def test_conclude_inconclusive(cli, disk_tool):
     ["link", "ev_00000000", "causes", "hyp_00000000"],
     ["link", "ev_00000000", "supports"],
     ["link", "refute"],
+    ["link", "ev_00000000", "supports", "hyp_00000000"],  # M4.1: --reason is required
+    ["link", "refute", "rel_00000000"],
 ])
 def test_bad_hypothesis_and_link_usage_exits_2(cli, argv):
     with pytest.raises(SystemExit) as exit_info:
@@ -549,15 +554,147 @@ def test_link_errors_return_1_and_write_nothing(cli, disk_tool):
     hypothesis_id = added_hypothesis(cli, incident_id)
     cli("check", incident_id, "get_disk_usage", "--no-payload")
     evidence = evidence_of(incident_id)[0]
-    cli("link", evidence, "supports", hypothesis_id)
+    cli("link", evidence, "supports", hypothesis_id, "--reason", "Disk is full")
     before = events(incident_id)
 
     for argv, message in (
-        (["link", evidence, "contradicts", hypothesis_id], "already supports"),
-        (["link", "ev_ffffffff", "supports", hypothesis_id], "no evidence matches"),
+        (["link", evidence, "contradicts", hypothesis_id, "--reason", "x"], "already supports"),
+        (["link", "ev_ffffffff", "supports", hypothesis_id, "--reason", "x"],
+         "no evidence matches"),
         (["link", "refute", "rel_ffffffff", "--reason", "x"], "no relation matches"),
-        (["link", "refute", "rel_ffffffff"], "--reason must not be empty"),
+        (["link", "refute", "rel_ffffffff", "--reason", "  "], "--reason must not be empty"),
+        (["link", evidence, "supports", hypothesis_id, "--reason", ""],
+         "--reason must not be empty"),
     ):
         code, _, err = cli(*argv)
         assert code == 1 and message in err and "Traceback" not in err, (argv, err)
     assert events(incident_id) == before
+
+
+# --- M4.1: observe and why --------------------------------------------------------------------
+
+
+def _insert_snapshot(timestamp="2026-12-08T12:00:00.000000+00:00", cpu=97.2):
+    from app.core.database import get_connection
+
+    connection = get_connection()
+    cursor = connection.execute(
+        "INSERT INTO system_snapshots (timestamp, cpu_usage, memory_usage, disk_usage) "
+        "VALUES (?, ?, 40.0, 55.0)", (timestamp, cpu))
+    connection.commit()
+    connection.close()
+    return cursor.lastrowid
+
+
+def test_observe_snapshot_and_show(cli):
+    incident_id = investigating(cli)  # creates the database
+    snapshot_id = _insert_snapshot()
+
+    code, out, _ = cli("observe", incident_id, "--snapshot", "latest", "--dry-run")
+    assert code == 0 and "Would add 3 observation(s):" in out
+    assert MemoryRepository().list_for_incident("observation", incident_id) == []
+
+    code, out, _ = cli("observe", incident_id, "--snapshot", str(snapshot_id))
+    assert code == 0 and "Added 3 observation(s):" in out
+    assert f"cpu usage 97.2% (snapshot {snapshot_id})  [snapshot: {snapshot_id}]" in out
+
+    code, out, _ = cli("observe", incident_id, "--snapshot", "latest")
+    assert "Added 0 observation(s):\n  none" in out and "Skipped 3 already recorded." in out
+
+    code, out, _ = cli("show", incident_id)
+    assert "Observations (3):" in out and f"[snapshot: {snapshot_id}]" in out
+
+
+def test_observe_anomalies(cli, monkeypatch):
+    timestamp = "2026-12-08T12:00:00.000000+00:00"
+    incident_id = investigating(cli)
+    snapshot_id = _insert_snapshot(timestamp)
+    monkeypatch.setattr(incident_cli.monitoring_import, "run_monitoring_cycle", lambda: {
+        "freshness": {"state": "fresh"},
+        "recent": {"persistent_anomalies": [], "threshold_anomalies": [
+            {"timestamp": timestamp, "metric": "cpu_usage", "value": 97.2, "threshold": 85.0}]},
+    })
+
+    code, out, _ = cli("observe", incident_id, "--anomalies")
+
+    assert code == 0
+    assert f"cpu usage 97.2% exceeded threshold 85.0%  [snapshot: {snapshot_id}]" in out
+
+
+@pytest.mark.parametrize("argv", [["observe", "x" * 12], ["observe", "x" * 12, "--anomalies",
+                                                         "--snapshot", "latest"]])
+def test_observe_needs_exactly_one_source(cli, argv):
+    with pytest.raises(SystemExit) as exit_info:
+        cli(*argv)
+    assert exit_info.value.code == 2
+
+
+def test_observe_errors_return_1(cli):
+    incident_id = opened(cli)  # creates the database
+    _insert_snapshot()
+    code, _, err = cli("observe", incident_id, "--snapshot", "latest")
+    assert code == 1 and "only while it is investigating" in err
+    other = investigating(cli)
+    code, _, err = cli("observe", other, "--snapshot", "999")
+    assert code == 1 and "does not exist" in err
+
+
+def test_link_prints_why_and_old_links_show_none_recorded(cli, disk_tool):
+    incident_id = investigating(cli)
+    hypothesis_id = added_hypothesis(cli, incident_id)
+    cli("check", incident_id, "get_disk_usage", "--no-payload")
+    evidence = evidence_of(incident_id)[0]
+
+    code, out, _ = cli("link", evidence, "supports", hypothesis_id, "--reason",
+                       "  Disk is at 89%,   above the threshold ")
+    assert code == 0 and "  why: Disk is at 89%, above the threshold\n" in out
+
+    # A link made before M4.1 (no reason) is shown honestly.
+    second_hypothesis = added_hypothesis(cli, incident_id, "Old logs fill the disk")
+    MemoryRepository().link_evidence(evidence, "contradicts", second_hypothesis, actor="user")
+    code, out, _ = cli("show", incident_id)
+    assert "why: Disk is at 89%, above the threshold" in out
+    assert "why: none recorded" in out
+
+
+def test_end_to_end_like_the_live_cpu_test(cli, monkeypatch):
+    """observe -> check list_top_processes --hypothesis -> link with reason -> show."""
+    from app.tools import registry
+
+    timestamp = "2026-12-08T12:00:00.000000+00:00"
+    incident_id = investigating(cli)
+    snapshot_id = _insert_snapshot(timestamp, cpu=99.4)
+    monkeypatch.setattr(incident_cli.monitoring_import, "run_monitoring_cycle", lambda: {
+        "freshness": {"state": "fresh"},
+        "recent": {"persistent_anomalies": [], "threshold_anomalies": [
+            {"timestamp": timestamp, "metric": "cpu_usage", "value": 99.4, "threshold": 85.0}]},
+    })
+    monkeypatch.setitem(registry.TOOL_REGISTRY, "list_top_processes",
+                        lambda sort_by="cpu", limit=10: {
+        "tool": "list_top_processes", "status": "success", "error": None, "data": {
+            "sort_by": sort_by, "limit": limit, "interval_seconds": 1.0, "cpu_count": 20,
+            "cpu_percent_scale": "percent of one CPU core (100 = one full core)",
+            "process_count": 493, "inaccessible_count": 0, "processes": [
+                {"pid": 4242, "name": "yes", "status": "running", "cpu_percent": 99.0,
+                 "memory_rss_bytes": 1835008},
+                {"pid": 812, "name": "ollama", "status": "sleeping", "cpu_percent": 0.0,
+                 "memory_rss_bytes": 900 * 1024 ** 2}][:limit]}})
+
+    assert cli("observe", incident_id, "--anomalies")[0] == 0
+    yes = added_hypothesis(cli, incident_id, "CPU load is caused by yes processes")
+    ollama = added_hypothesis(cli, incident_id, "CPU load is caused by Ollama inference")
+    code, out, _ = cli("check", incident_id, "list_top_processes", "--param", "limit=5",
+                       "--hypothesis", yes, "--no-payload")
+    assert code == 0
+    assert ("Top 2 of 493 processes by CPU over 1.0 s (100% = one core): "
+            "yes (pid 4242) 99.0%, ollama (pid 812) 0.0%") in out
+    evidence = evidence_of(incident_id)[0]
+    assert cli("link", evidence, "supports", yes, "--reason", "yes uses a full core")[0] == 0
+    assert cli("link", evidence, "contradicts", ollama, "--reason", "ollama is at 0%")[0] == 0
+
+    code, out, _ = cli("show", incident_id)
+
+    assert "Observations (1):" in out and f"[snapshot: {snapshot_id}]" in out
+    assert f"{yes}  supported" in out and f"{ollama}  refuted" in out
+    assert "why: yes uses a full core" in out and "why: ollama is at 0%" in out
+    assert "list_top_processes(limit=5) succeeded" in out

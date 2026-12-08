@@ -199,6 +199,59 @@ class MemoryRepository:
             self._event(connection, "observation", observation.id, "created", actor, now)
         return observation
 
+    def add_observations(
+        self, incident_id: str, observations: list[dict[str, Any]], actor: str, reason: str,
+    ) -> list[IncidentObservation]:
+        """Record several observations in one transaction (M4.1, imports from
+        monitoring). The incident must be under investigation; each record gets
+        a ``created`` event with ``reason``. Every item takes the keyword
+        arguments of ``add_observation`` (without ``incident_id`` / ``actor``)."""
+        check_create("observation", actor)
+        created = []
+        with self._write() as (connection, now):
+            self._require_investigating(connection, incident_id)
+            for item in observations:
+                observation = IncidentObservation(
+                    id=new_id("observation"), incident_id=incident_id, **item)
+                if observation.source_type == "snapshot":
+                    self._require_snapshot(connection, observation.source_ref)
+                self._insert(connection, observation)
+                self._event(connection, "observation", observation.id, "created", actor, now,
+                            reason=reason)
+                created.append(observation)
+        return created
+
+    # --- snapshots (read only) ----------------------------------------------------
+
+    def get_snapshot(self, reference: str | int) -> dict[str, Any]:
+        """One stored snapshot by id, or the newest one for ``"latest"``."""
+        with self._read() as connection:
+            if reference == "latest":
+                row = connection.execute(
+                    "SELECT * FROM system_snapshots ORDER BY id DESC LIMIT 1").fetchone()
+                if row is None:
+                    raise NotFound("there are no snapshots yet")
+            else:
+                try:
+                    snapshot_id = int(reference)
+                except (TypeError, ValueError):
+                    raise ValueError(f"snapshot must be 'latest' or a snapshot id; "
+                                     f"got {reference!r}") from None
+                row = connection.execute(
+                    "SELECT * FROM system_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
+                if row is None:
+                    raise NotFound(f"snapshot {reference!r} does not exist")
+            return dict(row)
+
+    def find_snapshot_id(self, timestamp: str) -> int | None:
+        """The id of the snapshot with exactly this timestamp (the first one if
+        several), or ``None``. Monitoring anomalies carry timestamps, not ids."""
+        with self._read() as connection:
+            row = connection.execute(
+                "SELECT id FROM system_snapshots WHERE timestamp = ? ORDER BY id LIMIT 1",
+                (timestamp,)).fetchone()
+        return None if row is None else row["id"]
+
     # --- hypotheses ---------------------------------------------------------------
 
     def propose_hypothesis(
@@ -432,8 +485,8 @@ class MemoryRepository:
         incident = self._load(connection, "incident", incident_id)
         if incident.status != "investigating":
             raise InvalidTransition(
-                f"incident {incident.id} is {incident.status}; hypotheses and evidence links "
-                "change only while it is investigating"
+                f"incident {incident.id} is {incident.status}; observations, hypotheses and "
+                "evidence links change only while it is investigating"
             )
 
     def _check_can_support(
@@ -891,6 +944,30 @@ class MemoryRepository:
             "OR (dst_type = ? AND dst_id = ?)",
             (entity_type, entity_id, entity_type, entity_id),
         )
+
+    def relation_reasons(self, relation_ids: list[str]) -> dict[str, dict[str, str | None]]:
+        """Why each relation was made and, if it was refuted, why (M4.1, L3).
+
+        The reasons live in ``memory_events`` (``linked`` / ``status_changed ->
+        refuted``), not in the relation row: the journal keeps both, so no schema
+        change is needed (decision Q3). Returns ``{id: {"why": ..., "refuted": ...}}``.
+        """
+        reasons: dict[str, dict[str, str | None]] = {
+            relation_id: {"why": None, "refuted": None} for relation_id in relation_ids}
+        if not relation_ids:
+            return reasons
+        marks = ", ".join("?" for _ in relation_ids)
+        with self._read() as connection:
+            rows = connection.execute(
+                "SELECT entity_id, event, new_value, reason FROM memory_events "
+                f"WHERE entity_type = 'memory_relation' AND entity_id IN ({marks}) "
+                "ORDER BY rowid", tuple(relation_ids)).fetchall()
+        for row in rows:
+            if row["event"] == "linked":
+                reasons[row["entity_id"]]["why"] = row["reason"]
+            elif row["event"] == "status_changed" and row["new_value"] == "refuted":
+                reasons[row["entity_id"]]["refuted"] = row["reason"]
+        return reasons
 
     def list_events(
         self, entity_type: str | None = None, entity_id: str | None = None
