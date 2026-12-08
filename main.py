@@ -6,6 +6,7 @@ Startup order: config -> ensure_schema() -> tools -> monitoring/agent -> UI.
 import argparse
 import logging
 import sqlite3
+import subprocess
 import sys
 
 from app.agent.core import AgentCore, monitoring_context_message
@@ -16,6 +17,7 @@ from app.llm.config import OllamaConfig
 from app.llm.ollama import OllamaProvider
 from app.memory.errors import MemoryModelError
 from app.memory.incident_cli import add_incident_parser
+from app.memory.map_cli import add_memory_parser
 from app.monitoring.analysis_service import run_monitoring_cycle
 
 CHAT_HELP = "Commands: /context - last context sent to the model, /clear - forget the conversation, /exit - quit."
@@ -36,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.handler(args)
-    except (RuntimeError, ValueError, OSError, sqlite3.Error, MemoryModelError) as exc:
+    except (RuntimeError, ValueError, OSError, sqlite3.Error, MemoryModelError,
+            subprocess.TimeoutExpired) as exc:
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 
@@ -86,6 +89,7 @@ def _build_parser() -> argparse.ArgumentParser:
     chat.set_defaults(handler=_chat)
 
     add_incident_parser(subparsers)
+    add_memory_parser(subparsers)  # read-only: never calls ensure_schema()
 
     return parser
 

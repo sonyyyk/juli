@@ -44,7 +44,7 @@ hypothesis status rules exist; chat does not write to memory yet.
   model (default limit 4000 characters, PSI included once).
 - **Agent Core + Ollama provider**: conversation with a local model that
   receives the monitoring context; token usage is reported.
-- **CLI** (`main.py`): `init-db`, `collect`, `analyze`, `analyze --context`, `chat`.
+- **CLI** (`main.py`): `init-db`, `collect`, `analyze`, `analyze --context`, `chat`, `incident …`, `memory graph`.
 - **Streamlit dashboard** with snapshot charts and a chat panel.
 - **Dataset utilities** (`dataset_collection/`): read-only process data
   collection, sanitization and validation scripts.
@@ -242,6 +242,37 @@ would be written twice. Details: `docs/collector_service_report.md`.
 Run it from the repository root with `python -m streamlit`, not with the plain
 `streamlit` executable: `streamlit run` adds only `app/` to `sys.path`, and the
 `app` package is not found.
+
+### Memory Map (page "memory")
+
+The second page of the dashboard is the **Memory Map** (decision D7): a
+read-only board of JULI's memory. It opens the database with `mode=ro` and never
+writes, migrates or creates it.
+
+- **Sidebar:** incidents with search (title, symptom, hypotheses, evidence) and
+  filters (status, period, newest / oldest, "has refuted", "has conflicting
+  evidence", tool); each row shows `✓ supported ✗ refuted ? open` counters.
+- **Graph:** incident, observations (several as one group, e.g.
+  `Спостереження (8): CPU 100% → 1.9%`), hypotheses (hexagons coloured by
+  status), checks, tool results, evidence (notes), green `supports` / red
+  `contradicts` links with `why:`, and who made each step (user / rule / llm,
+  from the journal). Vertical layout (larger) or horizontal (as in the article).
+- **Replay:** a slider over the journal; the graph is rebuilt step by step with
+  the statuses of that moment.
+- **Details:** hypotheses, checks, evidence, every observation, the journal.
+- **Hypothesis search** across incidents, e.g. `Ollama` → every incident with
+  such a hypothesis and its status.
+
+Export the same graph for a paper (read-only too):
+
+```bash
+.venv/bin/python main.py memory graph <incident> --out memory.png      # or .svg / .dot
+.venv/bin/python main.py memory graph <incident> --out memory.svg --lang en --step 12
+```
+
+`.svg` / `.png` need Graphviz (`sudo apt install graphviz`); `.dot` works
+without it. The page needs no extra Python packages: Streamlit renders the DOT
+with its built-in Graphviz (WebAssembly, local).
 
 ## Tests
 
