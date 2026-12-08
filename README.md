@@ -20,8 +20,9 @@ LLM-Based Agents: Retrieval, Reconstruction, and Long-Term Reasoning.”*
 
 Stage 0 (technical stabilization, see `docs/STAGE_0_STABILIZATION.md`) is
 closed. The memory layer, the main research subject, is specified in
-`docs/MEMORY_DATA_MODEL_v1.md` and is at step **M2 of M7**: storage, rules and
-incident commands exist; diagnostics and chat do not write to memory yet.
+`docs/MEMORY_DATA_MODEL_v1.md` and is at step **M3 of M7**: storage, rules,
+incident commands and recorded read checks exist; chat does not write to
+memory yet.
 
 ### Implemented
 
@@ -66,15 +67,17 @@ incident commands exist; diagnostics and chat do not write to memory yet.
   (`<db>.backup-YYYYMMDD-v<old version>`).
 - **Incidents (step M2)**: `main.py incident open / start / list / show / close /
   reopen`. A person opens and closes incidents; every status change is journaled
-  with `actor = user`. Observations, hypotheses, checks, automatic status rules,
-  retrieval and chat integration come in M3–M7.
+  with `actor = user`.
+- **Read checks (step M3)**: `main.py incident check <id> <tool>` runs one read
+  tool and records diagnostic action -> sanitized tool result -> evidence.
+  Automatic hypothesis status rules, Incident Chat, consolidation and retrieval
+  come in M4–M7.
 
 ### Not implemented
 
 - Incident management (anomaly → incident transition).
-- Use of memory by JULI's diagnostics: persisting real tool runs, hypothesis
-  status rules, Incident Chat, consolidation into knowledge and retrieval
-  (memory steps M3–M7).
+- Use of memory by JULI's diagnostics: hypothesis status rules, Incident Chat,
+  consolidation into knowledge and retrieval (memory steps M4–M7).
 - Outcome evaluation and knowledge extraction.
 - Action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions).
 - Diagnostic planner.
@@ -142,6 +145,23 @@ forgets the conversation, `/exit` quits.
 .venv/bin/python main.py incident close <id> --unresolved --summary "Cause not found"
 .venv/bin/python main.py incident reopen <id> --reason "The disk filled up again"
 ```
+
+Inside an incident under investigation you can run read checks (memory step M3):
+
+```bash
+.venv/bin/python main.py incident check <id> get_disk_usage
+.venv/bin/python main.py incident check <id> get_process_info --param pid=1234 --no-payload
+.venv/bin/python main.py incident check <id> get_disk_usage --hypothesis <hyp_id>
+```
+
+`check` runs one **read** tool from the Tool Registry and records a diagnostic
+action, the tool result and, for a `success` / `partial` result, evidence with
+a deterministic summary. The action is initiated by you (`user`); the Tool
+Layer (`rule`) runs it and writes the rest. Stored tool output is sanitized
+(your home directory -> `~`, any other `/home/<name>` -> `/home/<user>`, your
+user name -> `<user>`) and limited to 64 KiB. An `error` result fails the
+action (exit code 1) and is not evidence. A check never changes a hypothesis
+status and never creates support / contradiction links (step M4).
 
 `<id>` is the full id or a unique prefix of at least 8 characters after
 `inc_` (for example `inc_48cfb117` or `48cfb117`). Allowed transitions:

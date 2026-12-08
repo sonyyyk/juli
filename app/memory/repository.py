@@ -8,7 +8,8 @@ C14). Invariant 6 is served by ``list_recommendable_knowledge`` and
 ``list_knowledge_warnings``.
 
 The repository never calls tools or the LLM; it only records what callers
-report. It needs schema version 2 (``ensure_schema()``).
+report. Stored tool output is sanitized (``app.memory.sanitize``) before the
+payload limit (C13). It needs schema version 2 (``ensure_schema()``).
 """
 
 from collections.abc import Callable, Iterator
@@ -20,6 +21,7 @@ from typing import Any
 from app.core.database import get_connection
 from app.memory.errors import ActorNotAllowed, InvalidTransition, InvariantViolation, NotFound
 from app.memory.ids import new_id
+from app.memory.sanitize import Sanitizer, current_sanitizer
 from app.memory.models import (
     TABLES,
     DiagnosticAction,
@@ -62,9 +64,12 @@ class MemoryRepository:
         self,
         connect: Callable[[], sqlite3.Connection] = get_connection,
         clock: Callable[[], str] = utc_now,
+        sanitizer: Sanitizer | None = None,
     ) -> None:
         self._connect = connect
         self._clock = clock
+        # Applied to stored tool output: home paths and the user name (8.2).
+        self.sanitizer = current_sanitizer() if sanitizer is None else sanitizer
 
     # --- incidents ----------------------------------------------------------------
 
@@ -353,7 +358,7 @@ class MemoryRepository:
                 hypothesis_id=hypothesis_id,
                 kind=kind,
                 tool_name=tool_name,
-                parameters={} if parameters is None else parameters,
+                parameters=self.sanitizer({} if parameters is None else parameters),
                 initiator=ACTION_INITIATOR_BY_ACTOR[actor],
                 approval="not_required" if kind == "read_check" else "pending",
                 status="planned",
@@ -427,7 +432,10 @@ class MemoryRepository:
         parameters: dict[str, Any] | None = None,
     ) -> StoredToolResult:
         """Store a ToolResult (D4). Only the deterministic Tool Layer (``rule``) records
-        tool output: neither the LLM nor the user may supply it."""
+        tool output: neither the LLM nor the user may supply it.
+
+        ``data``, ``error`` and ``parameters`` are sanitized first; the size limit
+        (C13) applies to the sanitized payload."""
         check_create("tool_result", actor)
         if not isinstance(tool_result, dict):
             raise ValueError("tool_result must be a ToolResult mapping")
@@ -439,9 +447,9 @@ class MemoryRepository:
                 id=new_id("tool_result"),
                 tool_name=tool_result["tool"],
                 status=tool_result["status"],
-                parameters={} if parameters is None else parameters,
-                payload=_limit_payload(tool_result["data"]),
-                error=tool_result["error"],
+                parameters=self.sanitizer({} if parameters is None else parameters),
+                payload=_limit_payload(self.sanitizer(tool_result["data"])),
+                error=self.sanitizer(tool_result["error"]),
                 created_at=now,
             )
             self._insert(connection, stored)
@@ -460,7 +468,10 @@ class MemoryRepository:
         actor: str,
         source_ref: str | None = None,
     ) -> Evidence:
-        """Record evidence; ``assessed_by`` is the actor that assessed it."""
+        """Record evidence; ``assessed_by`` is the actor that assessed it.
+
+        Evidence from a tool result needs that result to be attached to a
+        diagnostic action of the same incident (provenance; C10 relies on it)."""
         check_create("evidence", actor)
         with self._write() as (connection, now):
             self._load(connection, "incident", incident_id)
@@ -476,6 +487,14 @@ class MemoryRepository:
             )
             if source_type == "tool_result":
                 self._load(connection, "tool_result", source_ref)
+                action = connection.execute(
+                    "SELECT 1 FROM diagnostic_actions WHERE tool_result_id = ? AND incident_id = ?",
+                    (source_ref, incident_id),
+                ).fetchone()
+                if action is None:
+                    raise InvariantViolation(
+                        "the tool result does not come from a diagnostic action of this incident"
+                    )
             elif source_type == "observation":
                 observation = self._load(connection, "observation", source_ref)
                 if observation.incident_id != incident_id:

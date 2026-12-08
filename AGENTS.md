@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0 and memory steps M1–M2 (updated 2026-12-08 from `docs/STATUS_2026-12-08.md`, on top of commit `875b225`). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M3 and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -75,6 +75,7 @@ Implemented:
 - Dependencies pinned in `requirements.txt` / `requirements-dev.txt`; README.
 - Memory step M1 (`docs/MEMORY_DATA_MODEL_v1.md`, `app/memory/`): schema version 2 (nine tables, automatic pre-migration backup), dataclass models, and a repository that enforces invariants 1–7 as guards (allowed transitions, actor rights, evidence conditions) and journals every change in `memory_events`.
 - Memory step M2: `main.py incident open / start / list / show / close / reopen` (actor `user`, host context collected automatically).
+- Memory step M3: `main.py incident check <id> <tool> [--param k=v] [--hypothesis <id>]` runs one read tool for an incident under investigation and records diagnostic action (initiator `user`) -> tool result -> evidence (actor `rule`, deterministic summary; none for an `error` result). Stored tool output is sanitized (`app/memory/sanitize.py`: own home -> `~`, other `/home/<name>` -> `/home/<user>`, user name -> `<user>`) before the 64 KiB limit. Evidence from a tool result requires an action of the same incident.
 
 Partially implemented:
 
@@ -86,12 +87,12 @@ Partially implemented:
 Not implemented:
 
 - Incident Management (Significance Evaluation → Incident).
-- Memory steps M3–M7 (not started): persisting real tool runs, hypothesis status rules, Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has the low-level methods they will use (`record_tool_result`, `plan_action`, `add_evidence`, `create_knowledge`, `list_recommendable_knowledge`, …), but nothing calls them yet: tools, diagnostics and chat do not write to memory.
+- Memory steps M4–M7 (not started): hypothesis status rules, Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has low-level methods for them (`create_knowledge`, `list_recommendable_knowledge`, …); chat does not write to memory.
 - Outcome, Evaluation, and Knowledge Extraction.
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 532 passed, 47 subtests passed (23 test files, run on 2026-12-08).
+Tests: `.venv/bin/python -m pytest -q` → 614 passed, 47 subtests passed (25 test files, run on 2026-12-08).
 
 Real database `data/juli.db` (2026-12-08): schema version 2; 1393 snapshots (2026-10-06 … 2026-11-03, the Collector has not run since); memory tables hold 1 incident and 3 events.
 

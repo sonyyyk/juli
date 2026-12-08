@@ -1,16 +1,20 @@
-"""``main.py incident ...`` — incident lifecycle from the terminal (memory step M2).
+"""``main.py incident ...`` — incidents from the terminal (memory steps M2, M3).
 
-Every command acts as ``actor = user``: incidents are opened, started,
-closed, and reopened by a person (D1). Only transitions allowed by the
-specification are possible; each one is written to ``memory_events`` by the
-repository. No LLM is involved.
+Lifecycle commands act as ``actor = user``: incidents are opened, started,
+closed, and reopened by a person (D1). ``check`` (M3) is initiated by the user
+and executed by the Tool Layer (``rule``): one read tool, its sanitized result
+and the evidence it yields. Only transitions allowed by the specification are
+possible; each one is written to ``memory_events`` by the repository. No LLM
+is involved.
 """
 
 import argparse
 from collections.abc import Callable
+import json
 from typing import Any
 
 from app.core.database import ensure_schema, get_schema_version
+from app.memory.diagnostics import parse_parameter_pairs, read_tool_names, run_read_check
 from app.memory.errors import InvalidTransition
 from app.memory.host_context import collect_host_context
 from app.memory.models import INCIDENT_STATUSES, Incident, parse_utc
@@ -30,7 +34,7 @@ def add_incident_parser(
     """Register ``incident`` and its subcommands on the main parser."""
     incident = subparsers.add_parser("incident", help="open, inspect and close incidents")
     commands = incident.add_subparsers(dest="incident_command", required=True,
-                                       metavar="{open,start,list,show,close,reopen}")
+                                       metavar="{open,start,list,show,close,reopen,check}")
 
     def command(name: str, help_text: str, handler) -> argparse.ArgumentParser:
         parser = commands.add_parser(name, help=help_text)
@@ -62,6 +66,18 @@ def add_incident_parser(
     reopened = command("reopen", "reopen a closed incident (back to investigating)", _reopen)
     reopened.add_argument("id", help="incident id or a unique prefix (8+ characters)")
     reopened.add_argument("--reason", required=True, help="why the incident is reopened")
+
+    checked = command("check", "run one read tool for an incident under investigation and "
+                      "record the action, tool result and evidence", _check)
+    checked.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+    checked.add_argument("tool_name", choices=read_tool_names(), metavar="tool_name",
+                         help="read tool from the Tool Registry: " + ", ".join(read_tool_names()))
+    checked.add_argument("--param", action="append", metavar="KEY=VALUE",
+                         help="tool parameter, repeatable (for example --param pid=1234)")
+    checked.add_argument("--hypothesis", metavar="HYPOTHESIS_ID",
+                         help="full id of the hypothesis of this incident that the check tests")
+    checked.add_argument("--no-payload", action="store_true",
+                         help="do not print the stored payload")
 
 
 def _run(handler, args: argparse.Namespace, repository_factory) -> int:
@@ -124,6 +140,15 @@ def _change(
     return 0
 
 
+def _check(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    parameters = parse_parameter_pairs(args.param)
+    incident_id = repository.resolve_incident_id(args.id)
+    outcome = run_read_check(repository, incident_id, args.tool_name, parameters,
+                             hypothesis_id=args.hypothesis)
+    print(format_check(outcome, show_payload=not args.no_payload))
+    return 0 if outcome.action.status == "succeeded" else 1
+
+
 def _list(args: argparse.Namespace, repository: MemoryRepository) -> int:
     incidents = repository.list_incidents(args.status)
     if not incidents:
@@ -140,6 +165,8 @@ def _show(args: argparse.Namespace, repository: MemoryRepository) -> int:
         incident,
         observations=repository.list_for_incident("observation", incident_id),
         hypotheses=repository.list_for_incident("hypothesis", incident_id),
+        actions=repository.list_for_incident("diagnostic_action", incident_id),
+        evidence=repository.list_for_incident("evidence", incident_id),
         events=repository.list_incident_events(incident_id),
     ))
     return 0
@@ -158,8 +185,31 @@ def format_incident_table(incidents: list[Incident]) -> str:
     return "\n".join(lines)
 
 
+def format_check(outcome, show_payload: bool = True) -> str:
+    action, result, evidence = outcome.action, outcome.tool_result, outcome.evidence
+    lines = [
+        f"Action    {action.id}  {action.kind} {action.tool_name}{_params(action.parameters)}"
+        f"  {action.status}",
+        f"Result    {result.id}  {result.status}",
+    ]
+    if result.error:
+        lines.append(f"Error     {_line(result.error.get('code', 'unknown'))}: "
+                     f"{_line(result.error.get('message', ''))}")
+    if evidence is not None:
+        lines.append(f"Evidence  {evidence.id}  {evidence.quality}  {_line(evidence.summary)}")
+    else:
+        lines.append("Evidence  none (an error result is not evidence)")
+    if action.hypothesis_id:
+        lines.append(f"Tests     {action.hypothesis_id} (its status is not changed by a check)")
+    if show_payload:
+        lines.append("Payload (sanitized, as stored):")
+        lines.append(json.dumps(result.payload, ensure_ascii=False, indent=2, sort_keys=True))
+    return "\n".join(lines)
+
+
 def format_incident(incident: Incident, observations: list, hypotheses: list,
-                    events: list) -> str:
+                    events: list, actions: list | None = None,
+                    evidence: list | None = None) -> str:
     lines = [
         f"Incident {incident.id}",
         f"Title:      {_line(incident.title)}",
@@ -196,6 +246,24 @@ def format_incident(incident: Incident, observations: list, hypotheses: list,
         for item in hypotheses
     ] or ["  none"]
 
+    actions = actions or []
+    lines += ["", f"Diagnostic actions ({len(actions)}):"]
+    lines += [
+        f"  {item.id}  {item.kind:<10}  {item.status:<9}  {item.tool_name}{_params(item.parameters)}"
+        f"  by {item.initiator}"
+        f"{'  result ' + item.tool_result_id if item.tool_result_id else ''}"
+        f"{'  tests ' + item.hypothesis_id if item.hypothesis_id else ''}"
+        for item in actions
+    ] or ["  none"]
+
+    evidence = evidence or []
+    lines += ["", f"Evidence ({len(evidence)}):"]
+    lines += [
+        f"  {item.id}  {item.quality:<7}  by {item.assessed_by:<4}  {_line(item.summary)}"
+        f"  [{item.source_type}{': ' + item.source_ref if item.source_ref else ''}]"
+        for item in evidence
+    ] or ["  none"]
+
     lines += ["", f"Events ({len(events)}):"]
     lines += [_event_line(event) for event in events] or ["  none"]
     return "\n".join(lines)
@@ -210,6 +278,12 @@ def _event_line(event) -> str:
     if event.reason:
         line += f"  reason: {_line(event.reason)}"
     return line.rstrip()
+
+
+def _params(parameters: dict) -> str:
+    if not parameters:
+        return ""
+    return "(" + ", ".join(f"{key}={value}" for key, value in sorted(parameters.items())) + ")"
 
 
 def _short(incident_id: str) -> str:

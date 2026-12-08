@@ -1,4 +1,4 @@
-"""``main.py incident ...`` (memory step M2)."""
+"""``main.py incident ...`` (memory steps M2, M3)."""
 
 import pytest
 
@@ -285,3 +285,130 @@ def test_real_host_context_has_every_key():
     context = collect_host_context(schema_version=2)
     assert set(context) == set(incident_cli.HOST_CONTEXT_KEYS)
     assert context["juli_version"] == "0.2.0" and context["schema_version"] == 2
+
+
+# --- check (M3) ---------------------------------------------------------------------------
+
+
+DISK = {"total_bytes": 100 * 1024 ** 3, "used_bytes": 89 * 1024 ** 3,
+        "free_bytes": 11 * 1024 ** 3, "usage_percent": 89.3}
+
+
+@pytest.fixture
+def disk_tool(monkeypatch):
+    from app.tools import registry
+
+    calls = []
+
+    def stub(**kwargs):
+        calls.append(kwargs)
+        return {"tool": "get_disk_usage", "status": "success", "data": dict(DISK), "error": None}
+
+    monkeypatch.setitem(registry.TOOL_REGISTRY, "get_disk_usage", stub)
+    return calls
+
+
+def investigating(cli):
+    incident_id = opened(cli)
+    assert cli("start", incident_id)[0] == 0
+    return incident_id
+
+
+def test_check_records_and_prints_the_chain(cli, disk_tool):
+    incident_id = investigating(cli)
+
+    code, out, err = cli("check", incident_id[4:12], "get_disk_usage")
+
+    assert (code, err) == (0, "")
+    repo = MemoryRepository()
+    [action] = repo.list_for_incident("diagnostic_action", incident_id)
+    [evidence] = repo.list_for_incident("evidence", incident_id)
+    assert f"Action    {action.id}  read_check get_disk_usage  succeeded" in out
+    assert f"Result    {action.tool_result_id}  success" in out
+    assert (f"Evidence  {evidence.id}  fresh  Disk usage 89.3% (11.00 GiB free of 100.00 GiB)"
+            in out)
+    assert "Payload (sanitized, as stored):" in out and '"usage_percent": 89.3' in out
+    assert action.initiator == "user" and evidence.assessed_by == "rule"
+
+
+def test_check_without_payload_and_with_parameters_and_hypothesis(cli, monkeypatch):
+    from app.tools import registry
+
+    monkeypatch.setitem(registry.TOOL_REGISTRY, "get_process_info", lambda pid: {
+        "tool": "get_process_info", "status": "success", "error": None,
+        "data": {"pid": pid, "name": "python", "status": "running", "memory_rss_bytes": 1024 ** 2}})
+    incident_id = investigating(cli)
+    hypothesis = MemoryRepository().propose_hypothesis(incident_id, "A process leaks memory",
+                                                       actor="user")
+
+    code, out, _ = cli("check", incident_id, "get_process_info", "--param", "pid=77",
+                       "--hypothesis", hypothesis.id, "--no-payload")
+
+    assert code == 0
+    assert "get_process_info(pid=77)  succeeded" in out
+    assert "Process 77 (python): running, RSS 1.00 MiB" in out
+    assert f"Tests     {hypothesis.id} (its status is not changed by a check)" in out
+    assert "Payload" not in out
+    assert MemoryRepository().get("hypothesis", hypothesis.id).status == "proposed"
+
+
+def test_check_of_a_failing_tool_returns_1_and_records_no_evidence(cli, monkeypatch):
+    from app.tools import registry
+
+    monkeypatch.setitem(registry.TOOL_REGISTRY, "get_cpu_usage", lambda: {
+        "tool": "get_cpu_usage", "status": "error", "data": None,
+        "error": {"code": "CPU_READ_ERROR", "message": "denied"}})
+    incident_id = investigating(cli)
+
+    code, out, err = cli("check", incident_id, "get_cpu_usage")
+
+    assert code == 1 and err == ""
+    assert "failed" in out and "Error     CPU_READ_ERROR: denied" in out
+    assert "Evidence  none (an error result is not evidence)" in out
+    assert MemoryRepository().list_for_incident("evidence", incident_id) == []
+
+
+@pytest.mark.parametrize("setup, argv, message", [
+    ("open", ["get_disk_usage"], "incident start"),
+    ("investigating", ["get_process_info"], "needs the parameter 'pid'"),
+    ("investigating", ["get_process_info", "--param", "pid=x"], "must be an integer"),
+    ("investigating", ["get_process_info", "--param", "pid"], "key=value"),
+    ("investigating", ["get_disk_usage", "--hypothesis", "hyp_" + "0" * 32], "does not exist"),
+])
+def test_check_errors_return_1_and_write_nothing(cli, disk_tool, setup, argv, message):
+    incident_id = opened(cli) if setup == "open" else investigating(cli)
+    before = events(incident_id)
+
+    code, _, err = cli("check", incident_id, *argv)
+
+    assert code == 1 and message in err and "Traceback" not in err
+    assert events(incident_id) == before
+    assert MemoryRepository().list_for_incident("diagnostic_action", incident_id) == []
+    assert disk_tool == []
+
+
+def test_check_accepts_only_registered_read_tools(cli, capsys):
+    incident_id = opened(cli)
+    with pytest.raises(SystemExit) as exit_info:
+        cli("check", incident_id, "restart_service")
+    assert exit_info.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_show_lists_actions_and_evidence(cli, disk_tool):
+    incident_id = investigating(cli)
+    cli("check", incident_id, "get_disk_usage")
+    repo = MemoryRepository()
+    [action] = repo.list_for_incident("diagnostic_action", incident_id)
+    [evidence] = repo.list_for_incident("evidence", incident_id)
+
+    code, out, _ = cli("show", incident_id)
+
+    assert code == 0
+    assert "Diagnostic actions (1):" in out
+    assert (f"{action.id}  read_check  succeeded  get_disk_usage  by user  "
+            f"result {action.tool_result_id}") in out
+    assert "Evidence (1):" in out
+    assert (f"{evidence.id}  fresh    by rule  Disk usage 89.3% (11.00 GiB free of 100.00 GiB)"
+            f"  [tool_result: {action.tool_result_id}]") in out
+    assert "Events (7):" in out  # created, start + 5 chain events

@@ -1,0 +1,121 @@
+"""Deterministic English summaries of tool results for evidence (memory step M3).
+
+One formatter per read tool. Values come from the tool's data as returned;
+a missing or malformed value is written as ``unknown``, never as zero. No LLM
+is involved.
+"""
+
+from collections.abc import Callable
+import math
+from typing import Any
+
+GIB = 1024 ** 3
+MIB = 1024 ** 2
+PSI_RESOURCES = ("cpu", "memory", "io")
+
+
+def summarize_tool_result(tool_name: str, status: str, data: dict[str, Any] | None) -> str:
+    """Return a one-line summary; ``partial`` results are marked as such."""
+    formatter = _FORMATTERS.get(tool_name)
+    data = data if isinstance(data, dict) else {}
+    text = formatter(data) if formatter is not None else f"{tool_name} returned {status}"
+    if status == "partial":
+        text += " (partial result)"
+    return text
+
+
+def _cpu(data: dict[str, Any]) -> str:
+    return f"CPU usage {_percent(data.get('usage_percent'))}"
+
+
+def _memory(data: dict[str, Any]) -> str:
+    return (
+        f"Memory usage {_percent(data.get('usage_percent'))} "
+        f"({_bytes(data.get('used_bytes'), GIB, 'GiB')} used of "
+        f"{_bytes(data.get('total_bytes'), GIB, 'GiB')})"
+    )
+
+
+def _disk(data: dict[str, Any]) -> str:
+    return (
+        f"Disk usage {_percent(data.get('usage_percent'))} "
+        f"({_bytes(data.get('free_bytes'), GIB, 'GiB')} free of "
+        f"{_bytes(data.get('total_bytes'), GIB, 'GiB')})"
+    )
+
+
+def _state(data: dict[str, Any]) -> str:
+    parts = []
+    for resource, label in (("cpu", "CPU"), ("memory", "memory"), ("disk", "disk")):
+        value = data.get(resource)
+        usage = value.get("usage_percent") if isinstance(value, dict) else None
+        parts.append(f"{label} {_percent(usage)}")
+    return ", ".join(parts)
+
+
+def _pressure(data: dict[str, Any]) -> str:
+    resources = data.get("resources")
+    resources = resources if isinstance(resources, dict) else {}
+    parts = []
+    for resource in PSI_RESOURCES:
+        entry = resources.get(resource)
+        some = entry.get("some") if isinstance(entry, dict) else None
+        value = some.get("avg10") if isinstance(some, dict) else None
+        parts.append(f"{resource} {_number(value)}")
+    return "PSI some avg10: " + ", ".join(parts)
+
+
+def _processes(data: dict[str, Any]) -> str:
+    count = data.get("process_count")
+    if not _is_int(count) and isinstance(data.get("processes"), list):
+        count = len(data["processes"])
+    text = f"{count if _is_int(count) else 'unknown'} processes listed"
+    inaccessible = data.get("inaccessible_count")
+    if _is_int(inaccessible) and inaccessible:
+        text += f" ({inaccessible} inaccessible)"
+    return text
+
+
+def _process(data: dict[str, Any]) -> str:
+    pid = data.get("pid")
+    name = data.get("name")
+    status = data.get("status")
+    return (
+        f"Process {pid if _is_int(pid) else 'unknown'} "
+        f"({name if isinstance(name, str) and name else 'unknown'}): "
+        f"{status if isinstance(status, str) and status else 'unknown'}, "
+        f"RSS {_bytes(data.get('memory_rss_bytes'), MIB, 'MiB')}"
+    )
+
+
+_FORMATTERS: dict[str, Callable[[dict[str, Any]], str]] = {
+    "get_cpu_usage": _cpu,
+    "get_memory_usage": _memory,
+    "get_disk_usage": _disk,
+    "get_system_state": _state,
+    "get_system_pressure": _pressure,
+    "list_processes": _processes,
+    "get_process_info": _process,
+}
+
+
+def _finite(value: object) -> bool:
+    return (
+        isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    )
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _percent(value: object) -> str:
+    return f"{value}%" if _finite(value) else "unknown"
+
+
+def _number(value: object) -> str:
+    return str(value) if _finite(value) else "unknown"
+
+
+def _bytes(value: object, unit: int, label: str) -> str:
+    return f"{value / unit:.2f} {label}" if _finite(value) else "unknown"

@@ -287,21 +287,23 @@ def test_5_a_tool_result_from_before_the_hypothesis_is_not_a_new_check(repo):
         repo.change_hypothesis_status(hypothesis.id, "supported", actor="rule")
 
 
-def test_5_a_tool_result_without_an_action_of_this_incident_is_not_a_new_check(
+def test_5_a_tool_result_without_an_action_of_this_incident_is_not_evidence_here(
     repo, memory_hypothesis
 ):
+    """Since M3 such evidence cannot even be recorded, so it can never count as a
+    new check (C10): the tool result must come from an action of this incident."""
     incident, hypothesis = memory_hypothesis
     loose = repo.record_tool_result(SUCCESS, actor="rule")  # no diagnostic action
-    loose_evidence = repo.add_evidence(incident.id, "Disk usage is 89.3%", "tool_result",
-                                       "fresh", actor="rule", source_ref=loose.id)
     other = investigating_incident(repo)
     _, foreign_result, _ = disk_check(repo, other.id)
-    foreign_evidence = repo.add_evidence(incident.id, "Disk usage elsewhere", "tool_result",
-                                         "fresh", actor="rule", source_ref=foreign_result.id)
-    for evidence in (loose_evidence, foreign_evidence):
-        repo.link("evidence", evidence.id, "supports", "evidential", "hypothesis",
-                  hypothesis.id, actor="rule")
+    events_before = len(repo.list_events())
+    for result in (loose, foreign_result):
+        with pytest.raises(InvariantViolation, match="diagnostic action of this incident"):
+            repo.add_evidence(incident.id, "Disk usage is 89.3%", "tool_result", "fresh",
+                              actor="rule", source_ref=result.id)
 
+    assert repo.list_for_incident("evidence", incident.id) == []
+    assert len(repo.list_events()) == events_before
     with pytest.raises(InvariantViolation, match="invariant 5"):
         repo.change_hypothesis_status(hypothesis.id, "supported", actor="rule")
 
