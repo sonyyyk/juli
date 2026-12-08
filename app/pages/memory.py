@@ -15,6 +15,7 @@ from app.memory.map.dot import BOARD_FONT_CSS, title_html, to_dot
 from app.memory.map.graph import build_graph, event_node_id
 from app.memory.map.reader import MemoryMapError, MemoryReader, filter_incidents
 from app.memory.models import parse_utc
+from app import streamlit_style as style
 
 STATUS_ORDER = ["open", "investigating", "resolved", "unresolved"]
 GRAPH_CSS = """<style>
@@ -22,7 +23,8 @@ GRAPH_CSS = """<style>
 .juli-title{font-size:1.05rem;line-height:1.5;margin:0 0 .2rem 0}
 </style>""" % BOARD_FONT_CSS
 
-st.set_page_config(page_title="JULI Memory", page_icon="🌼", layout="wide")
+st.set_page_config(page_title="JULI Memory", page_icon=str(style.ICON), layout="wide")
+style.apply()
 st.markdown(GRAPH_CSS, unsafe_allow_html=True)
 reader = MemoryReader()
 
@@ -38,7 +40,7 @@ def open_incident(incident_id: str, switch_mode: bool = False) -> None:
 try:
     summaries = reader.incident_summaries()
 except MemoryMapError as error:
-    st.title("🌼 Пам'ять JULI")
+    st.title("Пам'ять JULI")
     st.error(f"Memory Map не може прочитати базу: {error}")
     st.stop()
 
@@ -76,7 +78,9 @@ with st.sidebar:
         shown = filter_incidents(summaries, query, set(statuses), date_from, date_to,
                                  newest, only_refuted, only_conflict, set(tools))
         st.caption(f"Інцидентів: {len(shown)} з {len(summaries)}")
-        labels = {item.id: views.incident_label(item) for item in shown}
+        labels = {item.id: style.incident_label_markdown(
+            item.title, views.format_time(item.created_at)[:10], item.status, item.supported,
+            item.refuted, item.open) for item in shown}
         if shown:
             ids = [item.id for item in shown]
             current = st.session_state.get("incident")
@@ -91,14 +95,14 @@ with st.sidebar:
 # --- cross-incident hypothesis search ---------------------------------------------------------
 
 if mode == "Пошук гіпотез":
-    st.title("🌼 Пошук гіпотез між інцидентами")
+    st.title("Пошук гіпотез між інцидентами")
     text = st.text_input("Гіпотеза містить", key="hypothesis_query",
                          placeholder="наприклад: Ollama")
     hits = reader.search_hypotheses(text)
     if text.strip():
         st.markdown(views.search_summary(text, hits))
     if hits:
-        st.dataframe(pd.DataFrame(views.hypothesis_search_rows(hits)), hide_index=True,
+        st.dataframe(style.styled(views.hypothesis_search_rows(hits)), hide_index=True,
                      width="stretch")
         target = st.selectbox("Відкрити інцидент", [hit.incident_id for hit in hits],
                               format_func=lambda incident_id: next(
@@ -114,13 +118,13 @@ if mode == "Пошук гіпотез":
 
 incident_id = st.session_state.get("incident")
 if not incident_id or incident_id not in {item.id for item in summaries}:
-    st.title("🌼 Пам'ять JULI")
+    st.title("Пам'ять JULI")
     st.info("Оберіть інцидент ліворуч." if summaries else "Інцидентів ще немає.")
     st.stop()
 
 records = reader.incident_records(incident_id)
 full = build_graph(records)
-st.title(f"🌼 {records.incident.title}")
+st.title(records.incident.title)
 st.caption(views.incident_caption(records))
 
 graph_tab, replay_tab, details_tab = st.tabs(["Граф", "Replay", "Деталі"])
@@ -177,4 +181,4 @@ with details_tab:
         (f"Журнал ({len(records.events)})", views.journal_rows(records)),
     ):
         st.subheader(heading)
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.dataframe(style.styled(rows), hide_index=True, width="stretch")

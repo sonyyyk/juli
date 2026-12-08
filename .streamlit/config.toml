@@ -1,0 +1,37 @@
+# JULI theme (UI brief, 08.12.2026). Values mirror app/palette.py; a test keeps
+# them equal. Read when Streamlit runs from the repository root (README, desktop app).
+
+[theme]
+base = "light"
+primaryColor = "#6A745E"            # PRIMARY_TEXT: buttons with white text, links (>= 4.5:1)
+backgroundColor = "#F0F8EA"         # PAGE
+secondaryBackgroundColor = "#BBCEA8"  # SOFT: search fields, soft blocks
+textColor = "#0B0A07"               # INK
+borderColor = "#BBCEA8"             # SOFT
+linkColor = "#6A745E"
+dataframeHeaderBackgroundColor = "#BBCEA8"
+greenColor = "#A8C686"              # SUPPORTED
+greenTextColor = "#63754F"          # SUPPORTED_TEXT
+redColor = "#E4572E"                # REFUTED
+redTextColor = "#C04927"            # REFUTED_TEXT
+yellowColor = "#F0EC57"             # TESTING (never as text on a light background)
+yellowTextColor = "#73712A"         # TESTING_TEXT
+blueColor = "#748067"               # PRIMARY, used for the incident status "resolved"
+blueTextColor = "#6A745E"           # PRIMARY_TEXT
+# CPU, Disk, RAM, then more series; every line >= 3:1 on PAGE
+chartCategoricalColors = ["#5C6852", "#8C6D12", "#C04927", "#7B3F9E", "#7E9464"]
+
+[theme.sidebar]
+backgroundColor = "#0B0A07"         # SIDEBAR
+textColor = "#F0F8EA"               # PAGE (18:1)
+primaryColor = "#E3D87E"            # ACCENT: active item, selection
+secondaryBackgroundColor = "#23251D"  # dark fields: light text stays readable
+borderColor = "#BBCEA8"             # SOFT
+greenColor = "#A8C686"
+greenTextColor = "#A8C686"          # 10.4:1 on SIDEBAR
+redColor = "#E4572E"
+redTextColor = "#E4572E"            # 5.4:1 on SIDEBAR
+yellowColor = "#F0EC57"
+yellowTextColor = "#F0EC57"         # status mark only, 15.9:1 on SIDEBAR
+blueColor = "#748067"
+blueTextColor = "#748067"           # "resolved" on SIDEBAR: PRIMARY itself, 4.74:1

@@ -1,6 +1,7 @@
 import pandas as pd
 import streamlit as st
 
+from app import streamlit_style as style
 from app.agent.core import AgentCore
 from app.core.database import ensure_schema
 from app.monitoring.history_reader import count_snapshots, load_recent_snapshots
@@ -21,11 +22,12 @@ def load_snapshots() -> pd.DataFrame:
 
 st.set_page_config(
     page_title="JULI Dashboard",
-    page_icon="🌼",
+    page_icon=str(style.ICON),
     layout="wide",
 )
 
-st.title("🌼 JULI")
+style.apply()
+st.title("JULI")
 st.subheader("System Dashboard")
 
 

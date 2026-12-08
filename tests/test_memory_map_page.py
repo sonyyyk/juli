@@ -32,9 +32,10 @@ def test_page_lists_opens_and_draws_the_incident(demo):
 
     assert not app.exception
     incidents = radio(app, "Інциденти")
-    assert incidents.options == ["CPU overloaded (run 2) · 07.11.2026 · resolved · ✓1 ✗1 ?0"]
+    assert incidents.options == ["CPU overloaded (run 2) · 07.11.2026 · :blue[resolved] · "
+                                 ":green[✓1] :red[✗1] :yellow[?0]"]
     assert incidents.value == demo["incident"]
-    assert app.title[0].value == "🌼 CPU overloaded (run 2)"
+    assert app.title[0].value == "CPU overloaded (run 2)"
     assert [tab.label for tab in app.tabs] == ["Граф", "Replay", "Деталі"]
     graph = charts(app)[0]
     assert "rankdir=TB" in graph and 'shape="hexagon"' in graph and 'shape="note"' in graph

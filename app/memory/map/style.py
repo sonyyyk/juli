@@ -2,21 +2,26 @@
 ``docs/figures/JULI_case002_memory.png``). Record text (statements, summaries,
 reasons) is never translated; only the service labels below are."""
 
+from app import palette
+
 FONT = "DejaVu Sans"
 
-ACTOR_COLOR = {"user": "#7b3f9e", "rule": "#1f6f8b", "llm": "#c46a00"}
-GREEN, RED, GREY, DARK = "#2e7d32", "#c62828", "#9a9a9a", "#4a4a4a"
-TEAL = ACTOR_COLOR["rule"]
-
-HYPOTHESIS_FILL = {
-    "proposed": ("#f2f2f2", "#8a8a8a"),
-    "testing": ("#e3eef8", "#3b6ea8"),
-    "supported": ("#dff0dc", GREEN),
-    "refuted": ("#f5dcdc", RED),
-    "inconclusive": ("#f6efdc", "#9a7b2e"),
+# Colours come from the JULI palette (UI brief); see app/palette.py for the contrast rules.
+ACTOR_COLOR = {"user": palette.USER, "rule": palette.RULE_TEXT, "llm": palette.LLM}  # as text
+RULE_LINE = palette.RULE
+INK, MUTED_TEXT, MUTED_LINE = palette.INK, palette.MUTED_TEXT, palette.MUTED_LINE
+DARK = "#4A4A4A"  # neutral edges and their words ("tests")
+SUPPORTS_LINE, SUPPORTS_TEXT = palette.SUPPORTED_LINE, palette.SUPPORTED_TEXT
+CONTRADICTS_LINE, CONTRADICTS_TEXT = palette.REFUTED, palette.REFUTED_TEXT
+HYPOTHESIS_STYLE = palette.HYPOTHESIS_STYLE
+STATUS_TEXT = palette.STATUS_TEXT
+FILL = {
+    "incident": palette.NODE_FILL, "action": palette.NODE_FILL,
+    "tool_result": palette.NODE_FILL, "rules": palette.NODE_FILL,
+    "evidence": palette.EVIDENCE_FILL, "observation": palette.OBSERVATION_FILL,
 }
-HYPOTHESIS_MARK = {"supported": "✓", "refuted": "✗", "inconclusive": "?", "testing": "…",
-                   "proposed": ""}
+OBSERVATION_BORDER = palette.SAGE_LIGHT
+BACKGROUND = {"board": palette.PAGE, "export": "#FFFFFF"}
 
 LABELS = {
     "uk": {
@@ -46,9 +51,9 @@ LABELS = {
         "has": "має", "sets_status": "ставить статус",
         "why": "чому", "why_none": "не записано", "withdrawn": "відкликано",
         "rules_lines": [
-            ("є «підтримує» і немає «спростовує» → ", "supported", GREEN),
-            ("є «спростовує» і немає «підтримує» → ", "refuted", RED),
-            ("є і те, і те → лишається testing (конфлікт)", "", None),
+            ("є «підтримує» і немає «спростовує» → ", "supported"),
+            ("є «спростовує» і немає «підтримує» → ", "refuted"),
+            ("є і те, і те → лишається testing (конфлікт)", ""),
         ],
         "step": "крок {step} з {total}",
     },
@@ -83,9 +88,9 @@ LABELS = {
         "has": "has", "sets_status": "sets the status",
         "why": "why", "why_none": "not recorded", "withdrawn": "withdrawn",
         "rules_lines": [
-            ("supports and no contradicts → ", "supported", GREEN),
-            ("contradicts and no supports → ", "refuted", RED),
-            ("both → stays testing (conflict)", "", None),
+            ("supports and no contradicts → ", "supported"),
+            ("contradicts and no supports → ", "refuted"),
+            ("both → stays testing (conflict)", ""),
         ],
         "step": "step {step} of {total}",
     },

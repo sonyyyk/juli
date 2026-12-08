@@ -57,7 +57,7 @@ def streamlit_command(port: int, page: str = "app/dashboard.py") -> list[str]:
         "--server.runOnSave", "false",
         "--browser.gatherUsageStats", "false",
         "--client.toolbarMode", "minimal",
-        "--theme.base", "light",
+        # Colours: .streamlit/config.toml in the repository root (cwd), the JULI theme.
     ]
 
 

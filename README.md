@@ -274,6 +274,14 @@ Export the same graph for a paper (read-only too):
 without it. The page needs no extra Python packages: Streamlit renders the DOT
 with its built-in Graphviz (WebAssembly, local).
 
+## Colours
+
+All colours come from `app/palette.py` (the JULI UI brief); the Streamlit theme
+in `.streamlit/config.toml` mirrors it, so run Streamlit from the repository
+root. Hypothesis statuses look the same everywhere: supported `#A8C686`,
+testing `#F0EC57`, refuted `#E4572E`. Text uses darker shades where a brief
+colour would be below WCAG 4.5:1 (`docs/ui_palette_report.md`).
+
 ## Desktop app (window "JULI")
 
 A native window (pywebview with Qt / PySide6) that starts the dashboard in the

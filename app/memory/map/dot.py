@@ -11,8 +11,11 @@ import textwrap
 
 from app.memory.map.graph import MemoryGraph, Node
 from app.memory.map.style import (
-    ACTOR_COLOR, DARK, FONT, GREEN, GREY, HYPOTHESIS_FILL, HYPOTHESIS_MARK, LABELS, RED, TEAL,
+    ACTOR_COLOR, BACKGROUND, CONTRADICTS_LINE, CONTRADICTS_TEXT, DARK, FILL, FONT,
+    HYPOTHESIS_STYLE, INK, LABELS, MUTED_LINE, MUTED_TEXT, OBSERVATION_BORDER, RULE_LINE,
+    STATUS_TEXT, SUPPORTS_LINE, SUPPORTS_TEXT,
 )
+from app.palette import contrast
 from app.memory.models import parse_utc
 
 SEPARATOR = "&nbsp;·&nbsp;"
@@ -52,7 +55,7 @@ def to_dot(graph: MemoryGraph, lang: str = "uk", highlight: str | None = None,
         raise ValueError("rankdir must be LR or TB")
     token = _INLINE_RUNS.set(target == "export")
     try:
-        return _to_dot(graph, lang, highlight, TARGETS[target], rankdir)
+        return _to_dot(graph, lang, highlight, TARGETS[target], rankdir, BACKGROUND[target])
     finally:
         _INLINE_RUNS.reset(token)
 
@@ -73,16 +76,16 @@ def title_html(graph: MemoryGraph, lang: str = "uk") -> str:
 
 
 def _to_dot(graph: MemoryGraph, lang: str, highlight: str | None, sizes: tuple,
-            rankdir: str) -> str:
+            rankdir: str, background: str) -> str:
     labels = LABELS[lang]
     font, graph_font, node_font, edge_font, nodesep, ranksep, with_title = sizes
     title = f", labelloc=t, label=<{_title(graph, labels)}>" if with_title else ""
     lines = [
         "digraph JULI_memory {",
         f'  graph [rankdir={rankdir}, fontname="{font}", fontsize={graph_font}, nodesep={nodesep}, '
-        f'ranksep={ranksep}, splines=true, pad=0.2, bgcolor="white"{title}];',
+        f'ranksep={ranksep}, splines=true, pad=0.2, bgcolor="{background}"{title}];',
         f'  node [fontname="{font}", fontsize={node_font}, style="filled", penwidth=1.4, '
-        f'margin="0.12,0.06"];',
+        f'margin="0.12,0.06", fontcolor="{INK}"];',
         f'  edge [fontname="{font}", fontsize={edge_font}, color="{DARK}", arrowsize=0.8];',
     ]
     for node in graph.nodes:
@@ -129,22 +132,23 @@ def _node_attrs(node: Node, labels: dict, highlight: bool) -> str:
                           _who(labels, "incident_close", data["closed_by"]))
         body = [f"«{_e(data['title'])}»", path, who]
         color = ACTOR_COLOR.get(data["opened_by"], DARK)
-        return _attrs(shape="box", style="rounded,filled", fillcolor="white", color=color,
-                      penwidth=width, label=_html(head, body))
+        return _attrs(shape="box", style="rounded,filled", fillcolor=FILL["incident"],
+                      color=color, penwidth=max(width, 1.8), label=_html(head, body))
 
     if kind == "hypothesis":
-        fill, line = HYPOTHESIS_FILL.get(data["status"], HYPOTHESIS_FILL["proposed"])
-        status = (f'<font color="{line}"><b>{_e(data["status"].upper())} '
-                  f'{HYPOTHESIS_MARK.get(data["status"], "")}</b></font>')
-        body = _wrapped(f"«{data['statement']}»", 30, 4) + [status,
-                                                           _who(labels, "hypothesis", data["by"])]
-        return _attrs(shape="hexagon", fillcolor=fill, color=line, penwidth=max(width, 1.6),
-                      label=_html(head, body), margin="0.05,0.02")
+        fill, line, text, mark = HYPOTHESIS_STYLE.get(data["status"],
+                                                      HYPOTHESIS_STYLE["proposed"])
+        status = f'<b>{_e(data["status"].upper())} {mark}</b>'.replace(" </b>", "</b>")
+        body = _wrapped(f"«{data['statement']}»", 30, 4) + [
+            status, _who(labels, "hypothesis", data["by"], on=fill)]
+        return _attrs(shape="hexagon", fillcolor=fill, color=line, fontcolor=text,
+                      penwidth=max(width, 2.0), label=_html(head, body), margin="0.05,0.02")
 
     if kind == "observation":
         body = _wrapped(data["statement"], 34, 3) + [
             f"{_e(data['source'])} · {_e(data['freshness'])}", _who(labels, "created", data["by"])]
-        return _attrs(shape="ellipse", fillcolor="#fff4d6", color="#b08a2e", penwidth=width,
+        return _attrs(shape="ellipse", fillcolor=FILL["observation"], color=OBSERVATION_BORDER,
+                      penwidth=width,
                       label=_html(head, body))
 
     if kind == "observation_group":
@@ -156,7 +160,8 @@ def _node_attrs(node: Node, labels: dict, highlight: bool) -> str:
                     + (f" → {_pct(last)}" if count > 1 else ""))
             body.append(f"<b>{_e(text)}</b>" if index == 0 else _e(text))
         body.append(_joined(*(_who(labels, "created", actor) for actor in data["by"])))
-        return _attrs(shape="ellipse", fillcolor="#fff4d6", color="#b08a2e", penwidth=width,
+        return _attrs(shape="ellipse", fillcolor=FILL["observation"], color=OBSERVATION_BORDER,
+                      penwidth=width,
                       label=_html(head, body))
 
     if kind == "action":
@@ -166,31 +171,33 @@ def _node_attrs(node: Node, labels: dict, highlight: bool) -> str:
                       _who(labels, "action_run", data["run_by"]))
         body = [_e(tool)] + ([f"<i>{_e(data['status'])}</i>"]
                              if data["status"] not in ("succeeded",) else []) + [who]
-        return _attrs(shape="box", fillcolor="#edf3f6", color=TEAL, penwidth=width,
+        return _attrs(shape="box", fillcolor=FILL["action"], color=RULE_LINE, penwidth=width,
                       label=_html(head, body))
 
     if kind == "tool_result":
         status = _e(data["status"]) + (f" · {_e(data['error'])}" if data["error"] else "")
         body = [status, _who(labels, "created", data["by"])]
-        return _attrs(shape="cylinder", fillcolor="#edf3f6", color=TEAL, penwidth=width,
+        return _attrs(shape="cylinder", fillcolor=FILL["tool_result"], color=RULE_LINE,
+                      penwidth=width,
                       label=_html(head, body))
 
     if kind == "evidence":
         body = _wrapped(data["summary"], 36, 4) + [
             f"<i>{_e(data['quality'])}</i>", _who(labels, "evidence", data["by"])]
-        return _attrs(shape="note", fillcolor="#fff8e6", color=TEAL, penwidth=width,
+        return _attrs(shape="note", fillcolor=FILL["evidence"], color=RULE_LINE, penwidth=width,
                       label=_html(head, body))
 
     # rules
     body = []
-    for text, status, color in labels["rules_lines"]:
+    for text, status in labels["rules_lines"]:
         if not status:
             body.append(_e(text))
         elif _INLINE_RUNS.get():
-            body.append([_e(text), f'<font color="{color}"><b>{_e(status)}</b></font>'])
-        else:  # the whole line in the status colour
-            body.append(f'<font color="{color}">{_e(text + status)}</font>')
-    return _attrs(shape="box", style="rounded,dashed,filled", fillcolor="#e8f1f8", color=TEAL,
+            body.append([_e(text), f'<font color="{STATUS_TEXT[status]}"><b>{_e(status)}</b></font>'])
+        else:  # the whole line in the status colour (text shade)
+            body.append(f'<font color="{STATUS_TEXT[status]}">{_e(text + status)}</font>')
+    return _attrs(shape="box", style="rounded,dashed,filled", fillcolor=FILL["rules"],
+                  color=RULE_LINE,
                   penwidth=width, label=_html(head, body))
 
 
@@ -201,18 +208,20 @@ def _edge_attrs(edge, labels: dict, highlight: str | None = None) -> str:
     kind, data = edge.kind, edge.data
     bold = highlight is not None and data.get("id") == highlight
     if kind == "has":
-        return _attrs(color=GREY, arrowsize=0.7)
+        return _attrs(color=MUTED_LINE, arrowsize=0.7)
     if kind == "tests":
         return _attrs(color=DARK, label=_e(labels["tests"]), fontcolor=DARK)
     if kind in ("produced", "recorded"):
-        return _attrs(color=TEAL)
+        return _attrs(color=RULE_LINE)
     if kind == "sets_status":
-        return _attrs(color=TEAL, style="dashed", fontcolor=TEAL, constraint="false",
+        return _attrs(color=RULE_LINE, style="dashed", fontcolor=ACTOR_COLOR["rule"],
+                      constraint="false",
                       label=_e(labels["sets_status"]))
     # supports / contradicts
-    color = GREEN if kind == "supports" else RED
+    color, text_color = ((SUPPORTS_LINE, SUPPORTS_TEXT) if kind == "supports"
+                         else (CONTRADICTS_LINE, CONTRADICTS_TEXT))
     head = f"{data.get('number', '')}. " if data.get("number") else ""
-    lines = [f'<font color="{color}"><b>{_e(head + labels[kind])}</b></font>',
+    lines = [f'<font color="{text_color}"><b>{_e(head + labels[kind])}</b></font>',
              _who(labels, "link", data["by"])]
     why = data.get("why")
     why_lines = _wrapped(f'{labels["why"]}: {_short(why, 80) if why else labels["why_none"]}',
@@ -221,10 +230,10 @@ def _edge_attrs(edge, labels: dict, highlight: str | None = None) -> str:
     withdrawn = data.get("status") == "refuted"
     if withdrawn:
         reason = data.get("refuted_why")
-        lines.append(f'<font color="{GREY}"><s>{_e(labels["withdrawn"])}</s>'
+        lines.append(f'<font color="{MUTED_TEXT}"><s>{_e(labels["withdrawn"])}</s>'
                      f'{": " + _e(_short(reason, 50)) if reason else ""}</font>')
     return _attrs(
-        color=GREY if withdrawn else color,
+        color=MUTED_LINE if withdrawn else color,
         penwidth=(6.0 if bold else 1.2 if withdrawn else 3.0),
         style="dashed" if withdrawn else "solid",
         arrowhead="tee" if kind == "contradicts" else "normal",
@@ -255,13 +264,18 @@ def _title(graph: MemoryGraph, labels: dict) -> str:
     return _html(title, body)[1:-1]
 
 
-def _who(labels: dict, role: str, actor: str | None) -> str:
+def _who(labels: dict, role: str, actor: str | None, on: str | None = None) -> str:
+    """Who made the step, in the actor's colour; on a fill where that colour is
+    not readable (< 4.5:1, e.g. purple on a red hypothesis) in plain ink."""
     if not actor:
         return ""
     text = labels["by"].get(role, {}).get(actor)
     if text is None:
         return ""
-    return f'<font color="{ACTOR_COLOR.get(actor, DARK)}">{_e(text)}</font>'
+    color = ACTOR_COLOR.get(actor, DARK)
+    if on is not None and contrast(color, on) < 4.5:
+        color = INK
+    return f'<font color="{color}">{_e(text)}</font>'
 
 
 def _joined(*runs: str) -> list[str] | str:
