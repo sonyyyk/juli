@@ -43,7 +43,7 @@
 | `assets/icons/juli.svg` | **тимчасова** іконка (ромашка на бірюзовому тлі) |
 | `deploy/desktop/juli.desktop.in`, `install.sh`, `uninstall.sh` | ярлик (`Icon=<проєкт>/assets/icons/juli.svg`, `StartupWMClass=juli`), встановлення / видалення для користувача |
 | `requirements-desktop.txt` | закріплені версії |
-| `tests/test_desktop_server.py` (11), `test_desktop_shell.py` (9), `test_memory_map_views.py` (5) | нові |
+| `tests/test_desktop_server.py` (9), `test_desktop_shell.py` (9), `test_memory_map_views.py` (5) | нові |
 
 ## 4. Заміна іконки одним файлом
 
@@ -65,7 +65,7 @@
   - вигляд іконки в доці — залежить від GNOME.
 - Твій окремий dashboard (порт 8501, запущений о 13:38) я не чіпала.
 
-## 6. Тести (нові, 25)
+## 6. Тести (нові, 23)
 
 - **Сервер** (підставний «dashboard» — HTTP-сервер з `/_stcore/health`, що запускає дочірній процес):
   - URL лише на 127.0.0.1, після health;
