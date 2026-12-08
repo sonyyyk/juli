@@ -138,8 +138,10 @@ def test_second_instance_exits_with_a_message(tmp_path, monkeypatch, capsys):
 
 def test_the_icon_is_one_replaceable_svg_file():
     icon = PROJECT / "assets" / "icons" / "juli.svg"
-    text = icon.read_text(encoding="utf-8")
-    assert text.lstrip().startswith("<?xml") and "<svg" in text
+    import xml.etree.ElementTree as ET
+    root = ET.parse(icon).getroot()  # any valid SVG file, with or without <?xml ...?>
+    assert root.tag.endswith("svg")
+    assert not any(el.tag.split("}")[-1] in ("script", "foreignObject") for el in root.iter())
     template = (PROJECT / "deploy" / "desktop" / "juli.desktop.in").read_text()
     assert "Icon=@PROJECT@/assets/icons/juli.svg" in template
     assert shell_webview.ICON_PATH == icon
