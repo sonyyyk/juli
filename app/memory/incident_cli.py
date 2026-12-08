@@ -1,11 +1,14 @@
-"""``main.py incident ...`` — incidents from the terminal (memory steps M2, M3).
+"""``main.py incident ...`` — incidents from the terminal (memory steps M2-M4).
 
 Lifecycle commands act as ``actor = user``: incidents are opened, started,
 closed, and reopened by a person (D1). ``check`` (M3) is initiated by the user
 and executed by the Tool Layer (``rule``): one read tool, its sanitized result
-and the evidence it yields. Only transitions allowed by the specification are
-possible; each one is written to ``memory_events`` by the repository. No LLM
-is involved.
+and the evidence it yields. ``hypothesis`` and ``link`` (M4): the user adds
+hypotheses and links evidence to them; the hypothesis rules (``rule``) then set
+``testing`` / ``supported`` / ``refuted``; only the user concludes a hypothesis
+as ``inconclusive``, refutes a link, or retests a hypothesis. Only transitions
+allowed by the specification are possible; each one is written to
+``memory_events`` by the repository. No LLM is involved.
 """
 
 import argparse
@@ -34,7 +37,7 @@ def add_incident_parser(
     """Register ``incident`` and its subcommands on the main parser."""
     incident = subparsers.add_parser("incident", help="open, inspect and close incidents")
     commands = incident.add_subparsers(dest="incident_command", required=True,
-                                       metavar="{open,start,list,show,close,reopen,check}")
+                                       metavar="{open,start,list,show,close,reopen,check,hypothesis,link}")
 
     def command(name: str, help_text: str, handler) -> argparse.ArgumentParser:
         parser = commands.add_parser(name, help=help_text)
@@ -75,9 +78,51 @@ def add_incident_parser(
     checked.add_argument("--param", action="append", metavar="KEY=VALUE",
                          help="tool parameter, repeatable (for example --param pid=1234)")
     checked.add_argument("--hypothesis", metavar="HYPOTHESIS_ID",
-                         help="full id of the hypothesis of this incident that the check tests")
+                         help="hypothesis of this incident that the check tests "
+                         "(id or a unique prefix)")
     checked.add_argument("--no-payload", action="store_true",
                          help="do not print the stored payload")
+
+    hypothesis = commands.add_parser("hypothesis", help="add, list, conclude and retest "
+                                     "hypotheses of an incident")
+    hypothesis_commands = hypothesis.add_subparsers(dest="hypothesis_command", required=True,
+                                                    metavar="{add,list,conclude,retest}")
+
+    def hypothesis_command(name: str, help_text: str, handler) -> argparse.ArgumentParser:
+        parser = hypothesis_commands.add_parser(name, help=help_text)
+        parser.set_defaults(handler=lambda args: _run(handler, args, repository_factory))
+        return parser
+
+    added = hypothesis_command("add", "add a hypothesis (origin user, status proposed)",
+                               _hypothesis_add)
+    added.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+    added.add_argument("statement", help="the hypothesis, in English")
+    added.add_argument("--reason", help="why you suggest it (optional)")
+
+    hypotheses = hypothesis_command("list", "list the hypotheses of an incident",
+                                    _hypothesis_list)
+    hypotheses.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+
+    concluded = hypothesis_command("conclude", "end testing without a verdict "
+                                   "(testing -> inconclusive)", _hypothesis_conclude)
+    concluded.add_argument("hypothesis", help="hypothesis id or a unique prefix (8+ characters)")
+    concluded.add_argument("verdict", choices=("inconclusive",),
+                           help="only inconclusive: supported / refuted are set by the rules")
+    concluded.add_argument("--reason", required=True, help="why the hypothesis is inconclusive")
+
+    retested = hypothesis_command("retest", "return a supported / refuted / inconclusive "
+                                  "hypothesis to testing; the rules then apply",
+                                  _hypothesis_retest)
+    retested.add_argument("hypothesis", help="hypothesis id or a unique prefix (8+ characters)")
+    retested.add_argument("--reason", required=True, help="why it is tested again")
+
+    link = command("link", "link evidence to a hypothesis, or refute such a link: "
+                   "link <evidence> supports|contradicts <hypothesis> | "
+                   "link refute <relation> --reason TEXT", _link)
+    link.add_argument("items", nargs="+", metavar="ARG",
+                      help="<evidence> supports|contradicts <hypothesis>, or refute <relation>")
+    link.add_argument("--reason", help="why (required for refute)")
+    link.set_defaults(link_parser=link)
 
 
 def _run(handler, args: argparse.Namespace, repository_factory) -> int:
@@ -143,10 +188,89 @@ def _change(
 def _check(args: argparse.Namespace, repository: MemoryRepository) -> int:
     parameters = parse_parameter_pairs(args.param)
     incident_id = repository.resolve_incident_id(args.id)
+    hypothesis_id = (repository.resolve_id("hypothesis", args.hypothesis)
+                     if args.hypothesis is not None else None)
     outcome = run_read_check(repository, incident_id, args.tool_name, parameters,
-                             hypothesis_id=args.hypothesis)
+                             hypothesis_id=hypothesis_id)
     print(format_check(outcome, show_payload=not args.no_payload))
     return 0 if outcome.action.status == "succeeded" else 1
+
+
+def _hypothesis_add(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    incident_id = repository.resolve_incident_id(args.id)
+    incident = repository.get("incident", incident_id)
+    if incident.status != "investigating":
+        raise InvalidTransition(f"incident {incident_id} is {incident.status}; hypotheses are "
+                                "added only while it is investigating")
+    statement = _required(args.statement, "statement")
+    reason = args.reason.strip() if args.reason and args.reason.strip() else None
+    hypothesis = repository.propose_hypothesis(incident_id, statement, actor=ACTOR, reason=reason)
+    print(f"Added hypothesis {hypothesis.id}")
+    print(f"Status: {hypothesis.status}, origin {hypothesis.origin}")
+    print(f"Next: main.py incident check {_short(incident_id)} <tool_name> "
+          f"--hypothesis {_short(hypothesis.id)}")
+    return 0
+
+
+def _hypothesis_list(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    incident_id = repository.resolve_incident_id(args.id)
+    hypotheses = repository.list_for_incident("hypothesis", incident_id)
+    if not hypotheses:
+        print("No hypotheses.")
+        return 0
+    rows = []
+    for item in hypotheses:
+        live = [link for link in repository.list_relations("hypothesis", item.id)
+                if link.relation in ("supports", "contradicts") and link.status != "refuted"]
+        rows.append((item, sum(link.relation == "supports" for link in live),
+                     sum(link.relation == "contradicts" for link in live)))
+    width = max(len("ID"), *(len(item.id) for item, _, _ in rows))
+    print(f"{'ID':<{width}}  {'STATUS':<12}  {'ORIGIN':<6}  {'+S':>2}  {'-C':>2}  STATEMENT")
+    for item, supports, contradicts in rows:
+        print(f"{item.id:<{width}}  {item.status:<12}  {item.origin:<6}  {supports:>2}  "
+              f"{contradicts:>2}  {_line(item.statement)}")
+    return 0
+
+
+def _hypothesis_conclude(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    hypothesis_id = repository.resolve_id("hypothesis", args.hypothesis)
+    before = repository.get("hypothesis", hypothesis_id)
+    after = repository.conclude_hypothesis(hypothesis_id, actor=ACTOR,
+                                           reason=_required(args.reason, "--reason"))
+    print(f"Hypothesis {after.id}: {before.status} -> {after.status}")
+    return 0
+
+
+def _hypothesis_retest(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    hypothesis_id = repository.resolve_id("hypothesis", args.hypothesis)
+    outcome = repository.retest_hypothesis(hypothesis_id, actor=ACTOR,
+                                           reason=_required(args.reason, "--reason"))
+    print(format_rule_outcome(outcome))
+    return 0
+
+
+def _link(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    items = args.items
+    if items[0] == "refute":
+        if len(items) != 2:
+            args.link_parser.error("use: link refute <relation> --reason TEXT")
+        reason = _required(args.reason or "", "--reason")
+        relation_id = repository.resolve_id("memory_relation", items[1])
+        outcome = repository.refute_evidence_link(relation_id, actor=ACTOR, reason=reason)
+        print(f"Link {relation_id}: asserted -> refuted")
+        print(format_rule_outcome(outcome))
+        return 0
+    if len(items) != 3 or items[1] not in ("supports", "contradicts"):
+        args.link_parser.error("use: link <evidence> supports|contradicts <hypothesis>")
+    evidence_id = repository.resolve_id("evidence", items[0])
+    hypothesis_id = repository.resolve_id("hypothesis", items[2])
+    reason = args.reason.strip() if args.reason and args.reason.strip() else None
+    outcome = repository.link_evidence(evidence_id, items[1], hypothesis_id, actor=ACTOR,
+                                       reason=reason)
+    print(f"Linked {outcome.relation.id}: {evidence_id} {items[1]} {hypothesis_id} "
+          f"(evidential, asserted by user)")
+    print(format_rule_outcome(outcome))
+    return 0
 
 
 def _list(args: argparse.Namespace, repository: MemoryRepository) -> int:
@@ -161,10 +285,14 @@ def _list(args: argparse.Namespace, repository: MemoryRepository) -> int:
 def _show(args: argparse.Namespace, repository: MemoryRepository) -> int:
     incident_id = repository.resolve_incident_id(args.id)
     incident = repository.get("incident", incident_id)
+    hypotheses = repository.list_for_incident("hypothesis", incident_id)
     print(format_incident(
         incident,
         observations=repository.list_for_incident("observation", incident_id),
-        hypotheses=repository.list_for_incident("hypothesis", incident_id),
+        hypotheses=hypotheses,
+        relations={item.id: repository.list_relations("hypothesis", item.id)
+                   for item in hypotheses},
+        assessments={item.id: repository.assess_hypothesis(item.id) for item in hypotheses},
         actions=repository.list_for_incident("diagnostic_action", incident_id),
         evidence=repository.list_for_incident("evidence", incident_id),
         events=repository.list_incident_events(incident_id),
@@ -200,16 +328,37 @@ def format_check(outcome, show_payload: bool = True) -> str:
     else:
         lines.append("Evidence  none (an error result is not evidence)")
     if action.hypothesis_id:
-        lines.append(f"Tests     {action.hypothesis_id} (its status is not changed by a check)")
+        status = outcome.hypothesis.status if outcome.hypothesis is not None else "unknown"
+        lines.append(f"Tests     {action.hypothesis_id}  status {status}"
+                     " (link the evidence to let the rules decide)")
     if show_payload:
         lines.append("Payload (sanitized, as stored):")
         lines.append(json.dumps(result.payload, ensure_ascii=False, indent=2, sort_keys=True))
     return "\n".join(lines)
 
 
+def format_rule_outcome(outcome) -> str:
+    """The status changes made by the hypothesis rules, or why there were none."""
+    lines = [f"  {outcome.before.id}: {old} -> {new} by {actor} ({_line(reason)})"
+             for old, new, actor, reason in outcome.changes]
+    decision = outcome.decision
+    if outcome.blocked:
+        lines.append(f"  {outcome.after.id}: stays {outcome.after.status}; the rules now give "
+                     f"{decision.target} ({_line(decision.reason)}). Only a new link or "
+                     f"'main.py incident hypothesis retest' moves a final hypothesis back (C11)")
+    elif not outcome.changes:
+        lines.append(f"  {outcome.after.id}: status unchanged: {outcome.after.status} "
+                     f"({decision.rule}: {_line(decision.reason)})")
+    elif not any(actor == "rule" for _, _, actor, _ in outcome.changes):
+        lines.append(f"  {outcome.after.id}: the rules keep {outcome.after.status} "
+                     f"({decision.rule}: {_line(decision.reason)})")
+    return "Rules:\n" + "\n".join(lines)
+
+
 def format_incident(incident: Incident, observations: list, hypotheses: list,
                     events: list, actions: list | None = None,
-                    evidence: list | None = None) -> str:
+                    evidence: list | None = None, relations: dict | None = None,
+                    assessments: dict | None = None) -> str:
     lines = [
         f"Incident {incident.id}",
         f"Title:      {_line(incident.title)}",
@@ -240,11 +389,36 @@ def format_incident(incident: Incident, observations: list, hypotheses: list,
         for item in observations
     ] or ["  none"]
 
+    relations = relations or {}
+    assessments = assessments or {}
+    evidence_by_id = {item.id: item for item in evidence or []}
     lines += ["", f"Hypotheses ({len(hypotheses)}):"]
-    lines += [
-        f"  {item.id}  {item.status:<12}  origin {item.origin:<6}  {_line(item.statement)}"
-        for item in hypotheses
-    ] or ["  none"]
+    for item in hypotheses:
+        lines.append(f"  {item.id}  {item.status:<12}  origin {item.origin:<6}  "
+                     f"{_line(item.statement)}")
+        if item.status_reason:
+            lines.append(f"    reason: {_line(item.status_reason)}")
+        decision = assessments.get(item.id)
+        if decision is not None and decision.target != item.status:
+            lines.append(f"    rules now: {decision.target} ({decision.rule}: "
+                         f"{_line(decision.reason)})")
+        links = [link for link in relations.get(item.id, [])
+                 if link.relation in ("supports", "contradicts") and link.src_type == "evidence"]
+        for link in links:
+            source = evidence_by_id.get(link.src_id)
+            summary = (f"{source.quality:<7}  {_line(source.summary)}" if source is not None
+                       else "(evidence of another incident)")
+            lines.append(f"    {link.relation:<11}  {link.src_id}  {summary}  "
+                         f"[{link.id} {link.status} by {link.created_by}]")
+        checks = [action for action in actions or [] if action.hypothesis_id == item.id]
+        if checks:
+            lines.append("    checks: " + ", ".join(
+                f"{action.id} {action.tool_name}{_params(action.parameters)} {action.status}"
+                for action in checks))
+        if not links and not checks:
+            lines.append("    no linked evidence or checks")
+    if not hypotheses:
+        lines.append("  none")
 
     actions = actions or []
     lines += ["", f"Diagnostic actions ({len(actions)}):"]
@@ -257,10 +431,16 @@ def format_incident(incident: Incident, observations: list, hypotheses: list,
     ] or ["  none"]
 
     evidence = evidence or []
+    live_links: dict[str, list[str]] = {}
+    for hypothesis_links in relations.values():
+        for link in hypothesis_links:
+            if link.relation in ("supports", "contradicts") and link.status != "refuted":
+                live_links.setdefault(link.src_id, []).append(f"{link.relation} {link.dst_id}")
     lines += ["", f"Evidence ({len(evidence)}):"]
     lines += [
         f"  {item.id}  {item.quality:<7}  by {item.assessed_by:<4}  {_line(item.summary)}"
         f"  [{item.source_type}{': ' + item.source_ref if item.source_ref else ''}]"
+        f"{'  -> ' + ', '.join(live_links[item.id]) if item.id in live_links else ''}"
         for item in evidence
     ] or ["  none"]
 

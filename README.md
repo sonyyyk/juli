@@ -20,9 +20,9 @@ LLM-Based Agents: Retrieval, Reconstruction, and Long-Term Reasoning.”*
 
 Stage 0 (technical stabilization, see `docs/STAGE_0_STABILIZATION.md`) is
 closed. The memory layer, the main research subject, is specified in
-`docs/MEMORY_DATA_MODEL_v1.md` and is at step **M3 of M7**: storage, rules,
-incident commands and recorded read checks exist; chat does not write to
-memory yet.
+`docs/MEMORY_DATA_MODEL_v1.md` and is at step **M4 of M7**: storage, incident
+commands, recorded read checks, hypotheses with evidence links and automatic
+hypothesis status rules exist; chat does not write to memory yet.
 
 ### Implemented
 
@@ -70,14 +70,16 @@ memory yet.
   with `actor = user`.
 - **Read checks (step M3)**: `main.py incident check <id> <tool>` runs one read
   tool and records diagnostic action -> sanitized tool result -> evidence.
-  Automatic hypothesis status rules, Incident Chat, consolidation and retrieval
-  come in M4–M7.
+- **Hypotheses and rules (step M4)**: `incident hypothesis add / list / conclude /
+  retest` and `incident link`; deterministic rules (actor `rule`) set
+  `testing` / `supported` / `refuted` from the evidence links. Incident Chat,
+  consolidation and retrieval come in M5–M7.
 
 ### Not implemented
 
 - Incident management (anomaly → incident transition).
-- Use of memory by JULI's diagnostics: hypothesis status rules, Incident Chat,
-  consolidation into knowledge and retrieval (memory steps M4–M7).
+- Use of memory by JULI's chat: Incident Chat, consolidation into knowledge and
+  retrieval (memory steps M5–M7).
 - Outcome evaluation and knowledge extraction.
 - Action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions).
 - Diagnostic planner.
@@ -160,8 +162,30 @@ a deterministic summary. The action is initiated by you (`user`); the Tool
 Layer (`rule`) runs it and writes the rest. Stored tool output is sanitized
 (your home directory -> `~`, any other `/home/<name>` -> `/home/<user>`, your
 user name -> `<user>`) and limited to 64 KiB. An `error` result fails the
-action (exit code 1) and is not evidence. A check never changes a hypothesis
-status and never creates support / contradiction links (step M4).
+action (exit code 1) and is not evidence. With `--hypothesis`, a check that
+yields evidence moves a `proposed` hypothesis to `testing`; it never links the
+evidence itself.
+
+Hypotheses and evidence links (memory step M4):
+
+```bash
+.venv/bin/python main.py incident hypothesis add <id> "Journal logs fill the disk"   # English
+.venv/bin/python main.py incident hypothesis list <id>
+.venv/bin/python main.py incident link <evidence> supports <hypothesis>
+.venv/bin/python main.py incident link <evidence> contradicts <hypothesis> [--reason TEXT]
+.venv/bin/python main.py incident link refute <relation> --reason "Measured the wrong disk"
+.venv/bin/python main.py incident hypothesis conclude <hypothesis> inconclusive --reason TEXT
+.venv/bin/python main.py incident hypothesis retest <hypothesis> --reason TEXT
+```
+
+You link evidence; the rules (actor `rule`) then set the status from the live
+(not refuted) links: tool evidence that only supports -> `supported`; only
+contradicts -> `refuted`; both -> stays `testing` ("conflicting evidence",
+resolved by you or new evidence); contradicting evidence that is not from a
+tool blocks `supported` but does not refute. A supported / refuted /
+inconclusive hypothesis moves again only after a new link or your `retest`.
+Every status change is journaled with a reason naming the evidence and link.
+Ids accept unique prefixes (8+ characters after `hyp_`, `ev_`, `rel_`).
 
 `<id>` is the full id or a unique prefix of at least 8 characters after
 `inc_` (for example `inc_48cfb117` or `48cfb117`). Allowed transitions:

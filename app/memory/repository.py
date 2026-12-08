@@ -14,12 +14,14 @@ payload limit (C13). It needs schema version 2 (``ensure_schema()``).
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 import json
 import sqlite3
 from typing import Any
 
 from app.core.database import get_connection
 from app.memory.errors import ActorNotAllowed, InvalidTransition, InvariantViolation, NotFound
+from app.memory.hypothesis_rules import Decision, LinkedEvidence, decide
 from app.memory.ids import new_id
 from app.memory.sanitize import Sanitizer, current_sanitizer
 from app.memory.models import (
@@ -55,6 +57,24 @@ _PREVIEW_MARGIN_BYTES = 256
 
 HYPOTHESIS_ORIGIN_BY_ACTOR = {"llm": "llm", "user": "user", "rule": "memory"}
 ACTION_INITIATOR_BY_ACTOR = {"llm": "llm", "user": "user", "rule": "memory_reverification"}
+
+
+@dataclass
+class RuleOutcome:
+    """What applying the hypothesis rules did: ``changes`` are (old, new, actor, reason)."""
+
+    before: Hypothesis
+    after: Hypothesis
+    decision: Decision
+    relation: MemoryRelation | None = None
+    changes: list[tuple[str, str, str, str]] = field(default_factory=list)
+    # The rules call for another status, but a final hypothesis moves back only
+    # after a new link or by the user (C11).
+    blocked: bool = False
+
+
+ID_PREFIXES = {"incident": "inc_", "hypothesis": "hyp_", "evidence": "ev_",
+               "memory_relation": "rel_"}
 
 
 class MemoryRepository:
@@ -224,19 +244,197 @@ class MemoryRepository:
     ) -> Hypothesis:
         with self._write() as (connection, now):
             hypothesis = self._load(connection, "hypothesis", hypothesis_id)
-            check_transition("hypothesis", "status", hypothesis.status, new_status, actor)
-            if new_status == "supported":
-                self._check_can_support(connection, hypothesis, actor, reason)
-            if hypothesis.status in HYPOTHESIS_FINAL and new_status == "testing":
-                self._check_can_retest(connection, hypothesis, actor)
-            if hypothesis.status == "supported":
-                self._check_not_root_cause(connection, hypothesis)
-            updated = self._update(connection, hypothesis, {
-                "status": new_status, "status_reason": reason, "updated_at": now,
-            })
-            self._event(connection, "hypothesis", hypothesis.id, "status_changed", actor, now,
-                        old=hypothesis.status, new=new_status, reason=reason)
+            return self._set_hypothesis_status(connection, now, hypothesis, new_status, actor,
+                                               reason)
+
+    def _set_hypothesis_status(
+        self, connection: sqlite3.Connection, now: str, hypothesis: Hypothesis,
+        new_status: str, actor: str, reason: str | None,
+    ) -> Hypothesis:
+        """One guarded status change with its journal entry, inside a transaction."""
+        check_transition("hypothesis", "status", hypothesis.status, new_status, actor)
+        if new_status == "supported":
+            self._check_can_support(connection, hypothesis, actor, reason)
+        if hypothesis.status in HYPOTHESIS_FINAL and new_status == "testing":
+            self._check_can_retest(connection, hypothesis, actor)
+        if hypothesis.status == "supported":
+            self._check_not_root_cause(connection, hypothesis)
+        updated = self._update(connection, hypothesis, {
+            "status": new_status, "status_reason": reason, "updated_at": now,
+        })
+        self._event(connection, "hypothesis", hypothesis.id, "status_changed", actor, now,
+                    old=hypothesis.status, new=new_status, reason=reason)
         return updated
+
+    # --- hypothesis rules (M4) ----------------------------------------------------
+
+    def assess_hypothesis(self, hypothesis_id: str) -> Decision:
+        """What the rules decide from the current live evidence links (read only)."""
+        with self._read() as connection:
+            hypothesis = self._load(connection, "hypothesis", hypothesis_id)
+            return decide(hypothesis.origin, self._linked_evidence(connection, hypothesis))
+
+    def link_evidence(
+        self, evidence_id: str, relation: str, hypothesis_id: str, actor: str,
+        reason: str | None = None,
+    ) -> "RuleOutcome":
+        """Link evidence to a hypothesis (``supports`` / ``contradicts``, always
+        evidential) and apply the hypothesis rules in the same transaction.
+
+        Only the user (or a rule) links evidence here: an LLM-asserted link must
+        not drive a status through the rules (invariant 3). A new link is the
+        new evidence that lets a rule move a final hypothesis back (C11).
+        """
+        check_create("memory_relation", actor)
+        if actor == "llm":
+            raise ActorNotAllowed("the LLM may not link evidence that drives hypothesis rules")
+        if relation not in EVIDENTIAL_RELATIONS:
+            raise ValueError(f"relation must be one of {', '.join(EVIDENTIAL_RELATIONS)}; "
+                             f"got {relation!r}")
+        with self._write() as (connection, now):
+            evidence = self._load(connection, "evidence", evidence_id)
+            hypothesis = self._load(connection, "hypothesis", hypothesis_id)
+            if evidence.incident_id != hypothesis.incident_id:
+                raise InvariantViolation("the evidence and the hypothesis belong to different "
+                                         "incidents")
+            self._require_investigating(connection, hypothesis.incident_id)
+            existing = connection.execute(
+                "SELECT id, relation FROM memory_relations WHERE src_type = 'evidence' "
+                "AND src_id = ? AND dst_type = 'hypothesis' AND dst_id = ? "
+                "AND relation IN ('supports', 'contradicts') AND status != 'refuted'",
+                (evidence.id, hypothesis.id),
+            ).fetchone()
+            if existing is not None:
+                raise InvariantViolation(
+                    f"{evidence.id} already {existing['relation']} {hypothesis.id} "
+                    f"({existing['id']}); refute that link first to change it"
+                )
+            link = self._insert_relation(connection, now, "evidence", evidence.id, relation,
+                                         "evidential", "hypothesis", hypothesis.id, actor,
+                                         "asserted", None, reason)
+            return self._apply_rules(
+                connection, now, hypothesis,
+                trigger=f"new evidence {evidence.id} linked as {relation} ({link.id})",
+                allow_retest=True, relation=link,
+            )
+
+    def refute_evidence_link(self, relation_id: str, actor: str, reason: str) -> "RuleOutcome":
+        """Withdraw a supports / contradicts link: it stays, with ``status = refuted``.
+
+        The rules are applied again, but a final hypothesis is not moved back:
+        that needs a new link (C11) or the user's ``retest_hypothesis``.
+        """
+        if actor != "user":
+            raise ActorNotAllowed("only the user refutes an evidence link")
+        reason = _required_text(reason, "reason")
+        with self._write() as (connection, now):
+            link = self._load(connection, "memory_relation", relation_id)
+            if link.relation not in EVIDENTIAL_RELATIONS or link.dst_type != "hypothesis":
+                raise ValueError(f"{link.id} is not a supports / contradicts link to a hypothesis")
+            hypothesis = self._load(connection, "hypothesis", link.dst_id)
+            self._require_investigating(connection, hypothesis.incident_id)
+            refuted = self._set_relation_status(connection, now, link, "refuted", actor, reason)
+            return self._apply_rules(
+                connection, now, hypothesis, trigger=f"link {link.id} refuted",
+                allow_retest=False, relation=refuted,
+            )
+
+    def retest_hypothesis(self, hypothesis_id: str, actor: str, reason: str) -> "RuleOutcome":
+        """The user returns a final hypothesis to ``testing`` (C11(b)); the rules then
+        apply to the current evidence. Refused when the rules would only restore
+        the same status (nothing changed since it was set)."""
+        if actor != "user":
+            raise ActorNotAllowed("only the user returns a hypothesis to testing")
+        reason = _required_text(reason, "reason")
+        with self._write() as (connection, now):
+            hypothesis = self._load(connection, "hypothesis", hypothesis_id)
+            self._require_investigating(connection, hypothesis.incident_id)
+            if hypothesis.status not in HYPOTHESIS_FINAL:
+                raise InvalidTransition(f"{hypothesis.id} is {hypothesis.status}; only a supported, "
+                                        "refuted or inconclusive hypothesis can be retested")
+            decision = decide(hypothesis.origin, self._linked_evidence(connection, hypothesis))
+            if decision.target == hypothesis.status:
+                raise InvalidTransition(
+                    f"the current evidence gives {hypothesis.status} again ({decision.reason}); "
+                    "refute a link or add evidence first"
+                )
+            testing = self._set_hypothesis_status(connection, now, hypothesis, "testing", actor,
+                                                  reason)
+            outcome = self._apply_rules(connection, now, testing,
+                                        trigger="retested by the user", allow_retest=False)
+            outcome.before = hypothesis
+            outcome.changes.insert(0, (hypothesis.status, "testing", actor, reason))
+            return outcome
+
+    def conclude_hypothesis(self, hypothesis_id: str, actor: str, reason: str) -> Hypothesis:
+        """The user ends testing without a verdict: ``testing -> inconclusive``."""
+        if actor != "user":
+            raise ActorNotAllowed("only the user concludes a hypothesis as inconclusive")
+        reason = _required_text(reason, "reason")
+        with self._write() as (connection, now):
+            hypothesis = self._load(connection, "hypothesis", hypothesis_id)
+            self._require_investigating(connection, hypothesis.incident_id)
+            if hypothesis.status != "testing":
+                hint = (" run a check with --hypothesis or link evidence first"
+                        if hypothesis.status == "proposed" else "")
+                raise InvalidTransition(f"{hypothesis.id} is {hypothesis.status}; only a hypothesis "
+                                        f"in testing can be concluded as inconclusive;{hint}"
+                                        .rstrip(";"))
+            return self._set_hypothesis_status(connection, now, hypothesis, "inconclusive",
+                                               actor, reason)
+
+    def _linked_evidence(
+        self, connection: sqlite3.Connection, hypothesis: Hypothesis
+    ) -> list[LinkedEvidence]:
+        linked = []
+        for link in self._live_links_to(connection, hypothesis.id):
+            if link.src_type != "evidence":
+                continue
+            evidence = self._load(connection, "evidence", link.src_id)
+            if evidence.incident_id != hypothesis.incident_id:
+                continue
+            from_tool = evidence.source_type == "tool_result"
+            linked.append(LinkedEvidence(
+                relation=link.relation, relation_id=link.id, evidence_id=evidence.id,
+                from_tool=from_tool,
+                new_check=from_tool and self._is_new_check(connection, hypothesis, evidence),
+            ))
+        return linked
+
+    def _apply_rules(
+        self, connection: sqlite3.Connection, now: str, hypothesis: Hypothesis, trigger: str,
+        allow_retest: bool, relation: "MemoryRelation | None" = None,
+    ) -> "RuleOutcome":
+        """Move the hypothesis to what the rules decide (actor ``rule``), through
+        ``testing`` where the transitions require it."""
+        decision = decide(hypothesis.origin, self._linked_evidence(connection, hypothesis))
+        outcome = RuleOutcome(relation=relation, before=hypothesis, after=hypothesis,
+                              decision=decision)
+        current = hypothesis
+        if decision.target == current.status:
+            return outcome
+        if current.status in HYPOTHESIS_FINAL and not allow_retest:
+            outcome.blocked = True  # C11: only a new link or the user moves it back
+            return outcome
+        if current.status != "testing":
+            reason = trigger if decision.target != "testing" else f"{trigger}; {decision.reason}"
+            current = self._set_hypothesis_status(connection, now, current, "testing", "rule",
+                                                  reason)
+            outcome.changes.append((outcome.before.status, "testing", "rule", reason))
+        if decision.target != "testing":
+            current = self._set_hypothesis_status(connection, now, current, decision.target,
+                                                  "rule", decision.reason)
+            outcome.changes.append(("testing", decision.target, "rule", decision.reason))
+        outcome.after = current
+        return outcome
+
+    def _require_investigating(self, connection: sqlite3.Connection, incident_id: str) -> None:
+        incident = self._load(connection, "incident", incident_id)
+        if incident.status != "investigating":
+            raise InvalidTransition(
+                f"incident {incident.id} is {incident.status}; hypotheses and evidence links "
+                "change only while it is investigating"
+            )
 
     def _check_can_support(
         self, connection: sqlite3.Connection, hypothesis: Hypothesis, actor: str,
@@ -528,29 +726,38 @@ class MemoryRepository:
         if relation in EVIDENTIAL_RELATIONS and relation_class != "evidential":
             raise InvariantViolation(f"{relation} is always an evidential relation (C15)")
         with self._write() as (connection, now):
-            relation_record = MemoryRelation(
-                id=new_id("memory_relation"),
-                src_type=src_type,
-                src_id=src_id,
-                relation=relation,
-                relation_class=relation_class,
-                dst_type=dst_type,
-                dst_id=dst_id,
-                status=status,
-                basis_evidence_id=basis_evidence_id,
-                created_by=actor,
-                created_at=now,
-            )
-            if (src_type, src_id) == (dst_type, dst_id):
-                raise InvariantViolation("a relation needs two different records")
-            self._load(connection, src_type, src_id)
-            self._load(connection, dst_type, dst_id)
-            if basis_evidence_id is not None:
-                self._load(connection, "evidence", basis_evidence_id)
-            _check_causal_basis(relation_record)
-            self._insert(connection, relation_record)
-            self._event(connection, "memory_relation", relation_record.id, "linked", actor, now,
-                        new=status, reason=reason)
+            return self._insert_relation(connection, now, src_type, src_id, relation,
+                                         relation_class, dst_type, dst_id, actor, status,
+                                         basis_evidence_id, reason)
+
+    def _insert_relation(
+        self, connection: sqlite3.Connection, now: str, src_type: str, src_id: str,
+        relation: str, relation_class: str, dst_type: str, dst_id: str, actor: str,
+        status: str, basis_evidence_id: str | None, reason: str | None,
+    ) -> MemoryRelation:
+        relation_record = MemoryRelation(
+            id=new_id("memory_relation"),
+            src_type=src_type,
+            src_id=src_id,
+            relation=relation,
+            relation_class=relation_class,
+            dst_type=dst_type,
+            dst_id=dst_id,
+            status=status,
+            basis_evidence_id=basis_evidence_id,
+            created_by=actor,
+            created_at=now,
+        )
+        if (src_type, src_id) == (dst_type, dst_id):
+            raise InvariantViolation("a relation needs two different records")
+        self._load(connection, src_type, src_id)
+        self._load(connection, dst_type, dst_id)
+        if basis_evidence_id is not None:
+            self._load(connection, "evidence", basis_evidence_id)
+        _check_causal_basis(relation_record)
+        self._insert(connection, relation_record)
+        self._event(connection, "memory_relation", relation_record.id, "linked", actor, now,
+                    new=status, reason=reason)
         return relation_record
 
     def change_relation_status(
@@ -563,16 +770,24 @@ class MemoryRepository:
     ) -> MemoryRelation:
         with self._write() as (connection, now):
             relation = self._load(connection, "memory_relation", relation_id)
-            check_transition("memory_relation", "status", relation.status, new_status, actor)
-            changes: dict[str, Any] = {"status": new_status}
-            if basis_evidence_id is not None:
-                self._load(connection, "evidence", basis_evidence_id)
-                changes["basis_evidence_id"] = basis_evidence_id
-            candidate = MemoryRelation(**{**relation.__dict__, **changes})
-            _check_causal_basis(candidate)
-            updated = self._update(connection, relation, changes)
-            self._event(connection, "memory_relation", relation.id, "status_changed", actor, now,
-                        old=relation.status, new=new_status, reason=reason)
+            return self._set_relation_status(connection, now, relation, new_status, actor,
+                                             reason, basis_evidence_id)
+
+    def _set_relation_status(
+        self, connection: sqlite3.Connection, now: str, relation: MemoryRelation,
+        new_status: str, actor: str, reason: str | None,
+        basis_evidence_id: str | None = None,
+    ) -> MemoryRelation:
+        check_transition("memory_relation", "status", relation.status, new_status, actor)
+        changes: dict[str, Any] = {"status": new_status}
+        if basis_evidence_id is not None:
+            self._load(connection, "evidence", basis_evidence_id)
+            changes["basis_evidence_id"] = basis_evidence_id
+        candidate = MemoryRelation(**{**relation.__dict__, **changes})
+        _check_causal_basis(candidate)
+        updated = self._update(connection, relation, changes)
+        self._event(connection, "memory_relation", relation.id, "status_changed", actor, now,
+                    old=relation.status, new=new_status, reason=reason)
         return updated
 
     # --- knowledge (long-term memory) ---------------------------------------------
@@ -723,31 +938,42 @@ class MemoryRepository:
         return [event for _, _, event in events]
 
     def resolve_incident_id(self, reference: str, min_prefix: int = 8) -> str:
-        """Return the full incident id for a full id or a unique prefix.
+        """Return the full incident id for a full id or a unique prefix (see ``resolve_id``)."""
+        return self.resolve_id("incident", reference, min_prefix)
 
-        The prefix is the hex part after ``inc_`` (``inc_`` itself is optional)
-        and needs at least ``min_prefix`` characters. An ambiguous prefix
-        raises ``ValueError`` listing the matches.
+    def resolve_id(self, entity_type: str, reference: str, min_prefix: int = 8) -> str:
+        """Return the full id for a full id or a unique prefix.
+
+        The prefix is the hex part after the type prefix (``inc_``, ``hyp_``,
+        ``ev_``, ``rel_``; the type prefix itself is optional) and needs at
+        least ``min_prefix`` characters. An ambiguous prefix raises
+        ``ValueError`` listing the matches.
         """
+        if entity_type not in ID_PREFIXES:
+            raise ValueError(f"ids of {entity_type!r} records cannot be resolved by prefix")
+        label = entity_type.replace("memory_", "")
+        type_prefix = ID_PREFIXES[entity_type]
         if not isinstance(reference, str) or not reference.strip():
-            raise ValueError("an incident id or prefix is required")
+            raise ValueError(f"an {label} id or prefix is required" if label[0] in "aeiou"
+                             else f"a {label} id or prefix is required")
         reference = reference.strip()
-        prefix = reference if reference.startswith("inc_") else "inc_" + reference
-        if len(prefix) - len("inc_") < min_prefix:
+        prefix = reference if reference.startswith(type_prefix) else type_prefix + reference
+        if len(prefix) - len(type_prefix) < min_prefix:
             raise ValueError(
-                f"incident id prefix {reference!r} is too short; use at least {min_prefix} "
-                "characters after 'inc_'"
+                f"{label} id prefix {reference!r} is too short; use at least {min_prefix} "
+                f"characters after {type_prefix!r}"
             )
+        table = TABLES[entity_type][0]
         with self._read() as connection:
             matches = [row[0] for row in connection.execute(
-                "SELECT id FROM incidents WHERE substr(id, 1, ?) = ? ORDER BY rowid",
+                f"SELECT id FROM {table} WHERE substr(id, 1, ?) = ? ORDER BY rowid",
                 (len(prefix), prefix),
             )]
         if not matches:
-            raise NotFound(f"no incident matches {reference!r}")
+            raise NotFound(f"no {label} matches {reference!r}")
         if len(matches) > 1:
             raise ValueError(
-                f"incident id prefix {reference!r} is ambiguous; it matches: " + ", ".join(matches)
+                f"{label} id prefix {reference!r} is ambiguous; it matches: " + ", ".join(matches)
             )
         return matches[0]
 
@@ -875,6 +1101,12 @@ def _check_causal_basis(relation: MemoryRelation) -> None:
         and relation.basis_evidence_id is None
     ):
         raise InvariantViolation("a verified causal relation needs basis_evidence_id (invariant 1)")
+
+
+def _required_text(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"a non-empty {name} is required")
+    return value.strip()
 
 
 def _later(value: str, reference: str) -> bool:

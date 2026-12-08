@@ -11,8 +11,10 @@ chain DiagnosticAction -> tool_result -> Evidence:
    ``failed`` for an error result) and, for ``success`` / ``partial``, records
    evidence with a deterministic summary.
 
-It never links evidence to hypotheses or changes hypothesis statuses (M4),
-never calls the LLM (M5), and refuses any tool that is not a read tool.
+With ``hypothesis_id``, a check that yields evidence moves a ``proposed``
+hypothesis to ``testing`` (M4, actor ``rule``, the reason names the action and
+the evidence). It never links evidence to hypotheses (the user does that), never
+calls the LLM (M5), and refuses any tool that is not a read tool.
 """
 
 from collections.abc import Callable, Mapping
@@ -22,7 +24,7 @@ from typing import Any
 
 from app.memory.errors import InvalidTransition
 from app.memory.evidence_summary import summarize_tool_result
-from app.memory.models import DiagnosticAction, Evidence, StoredToolResult
+from app.memory.models import DiagnosticAction, Evidence, Hypothesis, StoredToolResult
 from app.memory.repository import MemoryRepository
 from app.tools.registry import get_tool, get_tool_metadata, list_registered_tools
 from app.tools.result import make_tool_result
@@ -38,6 +40,7 @@ class CheckOutcome:
     action: DiagnosticAction
     tool_result: StoredToolResult
     evidence: Evidence | None
+    hypothesis: Hypothesis | None = None
 
 
 def read_tool_names() -> list[str]:
@@ -96,7 +99,18 @@ def run_read_check(
             incident.id, summary, "tool_result", EVIDENCE_QUALITY[result["status"]],
             actor=TOOL_LAYER, source_ref=stored.id,
         )
-    return CheckOutcome(action=action, tool_result=stored, evidence=evidence)
+    hypothesis = None
+    if hypothesis_id is not None:
+        hypothesis = repository.get("hypothesis", hypothesis_id)
+        # Only with evidence: the reason must name it (M4 plan, Q3). A final
+        # hypothesis moves back only after a new link or by the user (C11).
+        if evidence is not None and hypothesis.status == "proposed":
+            hypothesis = repository.change_hypothesis_status(
+                hypothesis.id, "testing", actor=TOOL_LAYER,
+                reason=f"check {action.id} produced evidence {evidence.id}",
+            )
+    return CheckOutcome(action=action, tool_result=stored, evidence=evidence,
+                        hypothesis=hypothesis)
 
 
 def validate_parameters(tool_name: str, parameters: Mapping[str, object]) -> dict[str, Any]:

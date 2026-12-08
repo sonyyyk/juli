@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0, memory steps M1–M3 and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M4 and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -76,6 +76,7 @@ Implemented:
 - Memory step M1 (`docs/MEMORY_DATA_MODEL_v1.md`, `app/memory/`): schema version 2 (nine tables, automatic pre-migration backup), dataclass models, and a repository that enforces invariants 1–7 as guards (allowed transitions, actor rights, evidence conditions) and journals every change in `memory_events`.
 - Memory step M2: `main.py incident open / start / list / show / close / reopen` (actor `user`, host context collected automatically).
 - Memory step M3: `main.py incident check <id> <tool> [--param k=v] [--hypothesis <id>]` runs one read tool for an incident under investigation and records diagnostic action (initiator `user`) -> tool result -> evidence (actor `rule`, deterministic summary; none for an `error` result). Stored tool output is sanitized (`app/memory/sanitize.py`: own home -> `~`, other `/home/<name>` -> `/home/<user>`, user name -> `<user>`) before the 64 KiB limit. Evidence from a tool result requires an action of the same incident.
+- Memory step M4: `incident hypothesis add / list / conclude <hyp> inconclusive / retest` and `incident link <ev> supports|contradicts <hyp>` / `incident link refute <rel>` (all actor `user`). Hypothesis rules (`app/memory/hypothesis_rules.py`, actor `rule`, applied in the same transaction as the link): live tool supports only -> `supported`; tool contradicts only -> `refuted`; both -> `testing` (conflict); non-tool contradicts -> `testing`; memory-origin hypotheses need a new check (C10). Final hypotheses move back only after a new link or the user's retest (C11). `check --hypothesis` moves `proposed -> testing` when it yields evidence. LLM-created links cannot drive the rules.
 
 Partially implemented:
 
@@ -87,14 +88,14 @@ Partially implemented:
 Not implemented:
 
 - Incident Management (Significance Evaluation → Incident).
-- Memory steps M4–M7 (not started): hypothesis status rules, Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has low-level methods for them (`create_knowledge`, `list_recommendable_knowledge`, …); chat does not write to memory.
+- Memory steps M5–M7 (not started): Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has low-level methods for them (`create_knowledge`, `list_recommendable_knowledge`, …); chat does not write to memory.
 - Outcome, Evaluation, and Knowledge Extraction.
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 614 passed, 47 subtests passed (25 test files, run on 2026-12-08).
+Tests: `.venv/bin/python -m pytest -q` → 665 passed, 47 subtests passed (27 test files, run on 2026-12-08).
 
-Real database `data/juli.db` (2026-12-08): schema version 2; 1393 snapshots (2026-10-06 … 2026-11-03, the Collector has not run since); memory tables hold 1 incident and 3 events.
+Real database `data/juli.db` (2026-12-08): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 1 incident and 3 events.
 
 ## Development rules
 

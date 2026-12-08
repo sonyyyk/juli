@@ -347,9 +347,9 @@ def test_check_without_payload_and_with_parameters_and_hypothesis(cli, monkeypat
     assert code == 0
     assert "get_process_info(pid=77)  succeeded" in out
     assert "Process 77 (python): running, RSS 1.00 MiB" in out
-    assert f"Tests     {hypothesis.id} (its status is not changed by a check)" in out
+    assert f"Tests     {hypothesis.id}  status testing" in out  # M4: proposed -> testing
     assert "Payload" not in out
-    assert MemoryRepository().get("hypothesis", hypothesis.id).status == "proposed"
+    assert MemoryRepository().get("hypothesis", hypothesis.id).status == "testing"
 
 
 def test_check_of_a_failing_tool_returns_1_and_records_no_evidence(cli, monkeypatch):
@@ -373,7 +373,8 @@ def test_check_of_a_failing_tool_returns_1_and_records_no_evidence(cli, monkeypa
     ("investigating", ["get_process_info"], "needs the parameter 'pid'"),
     ("investigating", ["get_process_info", "--param", "pid=x"], "must be an integer"),
     ("investigating", ["get_process_info", "--param", "pid"], "key=value"),
-    ("investigating", ["get_disk_usage", "--hypothesis", "hyp_" + "0" * 32], "does not exist"),
+    ("investigating", ["get_disk_usage", "--hypothesis", "hyp_" + "0" * 32],
+     "no hypothesis matches"),
 ])
 def test_check_errors_return_1_and_write_nothing(cli, disk_tool, setup, argv, message):
     incident_id = opened(cli) if setup == "open" else investigating(cli)
@@ -412,3 +413,151 @@ def test_show_lists_actions_and_evidence(cli, disk_tool):
     assert (f"{evidence.id}  fresh    by rule  Disk usage 89.3% (11.00 GiB free of 100.00 GiB)"
             f"  [tool_result: {action.tool_result_id}]") in out
     assert "Events (7):" in out  # created, start + 5 chain events
+
+
+# --- hypotheses and links (M4) -------------------------------------------------------------
+
+
+def added_hypothesis(cli, incident_id, statement="Journal logs fill the disk"):
+    code, out, err = cli("hypothesis", "add", incident_id, statement)
+    assert code == 0, err
+    return out.split()[2]  # "Added hypothesis <id>"
+
+
+def evidence_of(incident_id):
+    return [item.id for item in MemoryRepository().list_for_incident("evidence", incident_id)]
+
+
+def test_hypothesis_add_and_list(cli):
+    incident_id = investigating(cli)
+
+    code, out, _ = cli("hypothesis", "add", incident_id, "Journal logs fill the disk")
+
+    assert code == 0
+    hypothesis = MemoryRepository().list_for_incident("hypothesis", incident_id)[0]
+    assert (hypothesis.status, hypothesis.origin) == ("proposed", "user")
+    assert f"Added hypothesis {hypothesis.id}" in out
+    assert f"--hypothesis {hypothesis.id[:12]}" in out
+    code, out, _ = cli("hypothesis", "list", incident_id)
+    assert code == 0
+    assert "STATUS" in out and "+S" in out and "-C" in out
+    assert f"{hypothesis.id}  proposed      user     0   0  Journal logs fill the disk" in out
+
+
+def test_hypothesis_add_rejects_cyrillic_and_inactive_incidents(cli):
+    incident_id = investigating(cli)
+    code, _, err = cli("hypothesis", "add", incident_id, "Логи заповнюють диск")
+    assert code == 1 and "English" in err
+    opened_only = opened(cli)
+    code, _, err = cli("hypothesis", "add", opened_only, "Journal logs fill the disk")
+    assert code == 1 and "only while it is investigating" in err
+    assert MemoryRepository().list_for_incident("hypothesis", incident_id) == []
+
+
+def test_end_to_end_check_link_conflict_and_refute(cli, disk_tool):
+    incident_id = investigating(cli)
+    hypothesis_id = added_hypothesis(cli, incident_id)
+
+    code, out, _ = cli("check", incident_id, "get_disk_usage", "--hypothesis",
+                       hypothesis_id[:12], "--no-payload")
+    assert code == 0 and "status testing" in out
+    first = evidence_of(incident_id)[0]
+
+    code, out, _ = cli("link", first[:11], "supports", hypothesis_id[4:12])
+    assert code == 0
+    assert f"{first} supports {hypothesis_id}" in out
+    assert f"{hypothesis_id}: testing -> supported by rule" in out
+
+    cli("check", incident_id, "get_disk_usage", "--no-payload")
+    second = evidence_of(incident_id)[1]
+    code, out, _ = cli("link", second, "contradicts", hypothesis_id, "--reason", "Logs are small")
+    assert code == 0
+    assert f"{hypothesis_id}: supported -> testing by rule" in out
+    assert "conflicting evidence" in out
+    assert MemoryRepository().get("hypothesis", hypothesis_id).status == "testing"
+
+    links = MemoryRepository().list_relations("hypothesis", hypothesis_id)
+    supports = next(link for link in links if link.relation == "supports")
+    code, out, _ = cli("link", "refute", supports.id, "--reason", "Measured the wrong disk")
+    assert code == 0
+    assert f"Link {supports.id}: asserted -> refuted" in out
+    assert f"{hypothesis_id}: testing -> refuted by rule" in out
+
+    code, out, _ = cli("show", incident_id)
+    assert f"{hypothesis_id}  refuted" in out
+    assert "reason: contradicted by tool evidence" in out
+    assert f"supports     {first}" in out and f"[{supports.id} refuted by user]" in out
+    assert f"contradicts  {second}" in out
+    assert "checks: act_" in out
+    assert f"-> contradicts {hypothesis_id}" in out
+
+    hypothesis_events = [(e.old_value, e.new_value, e.actor)
+                         for e in MemoryRepository().list_events("hypothesis", hypothesis_id)
+                         if e.event == "status_changed"]
+    assert hypothesis_events == [("proposed", "testing", "rule"), ("testing", "supported", "rule"),
+                                 ("supported", "testing", "rule"), ("testing", "refuted", "rule")]
+
+
+def test_refuted_link_on_final_hypothesis_needs_retest(cli, disk_tool):
+    incident_id = investigating(cli)
+    hypothesis_id = added_hypothesis(cli, incident_id)
+    cli("check", incident_id, "get_disk_usage", "--no-payload")
+    evidence = evidence_of(incident_id)[0]
+    cli("link", evidence, "contradicts", hypothesis_id)
+    link = MemoryRepository().list_relations("hypothesis", hypothesis_id)[0]
+
+    code, out, _ = cli("link", "refute", link.id, "--reason", "Wrong process")
+    assert code == 0 and "stays refuted" in out and "hypothesis retest" in out
+
+    code, out, _ = cli("hypothesis", "retest", hypothesis_id, "--reason", "Link withdrawn")
+    assert code == 0
+    assert f"{hypothesis_id}: refuted -> testing by user (Link withdrawn)" in out
+    assert (f"{hypothesis_id}: the rules keep testing "
+            "(R4: no tool evidence in either direction)") in out
+    assert MemoryRepository().get("hypothesis", hypothesis_id).status == "testing"
+
+
+def test_conclude_inconclusive(cli, disk_tool):
+    incident_id = investigating(cli)
+    hypothesis_id = added_hypothesis(cli, incident_id)
+    code, _, err = cli("hypothesis", "conclude", hypothesis_id, "inconclusive", "--reason", "x")
+    assert code == 1 and "run a check with --hypothesis" in err
+
+    cli("check", incident_id, "get_disk_usage", "--hypothesis", hypothesis_id, "--no-payload")
+    code, out, _ = cli("hypothesis", "conclude", hypothesis_id, "inconclusive",
+                       "--reason", "No way to tell")
+    assert code == 0
+    assert f"Hypothesis {hypothesis_id}: testing -> inconclusive" in out
+
+
+@pytest.mark.parametrize("argv", [
+    ["hypothesis", "conclude", "hyp_00000000", "supported", "--reason", "x"],
+    ["hypothesis", "conclude", "hyp_00000000", "inconclusive"],
+    ["hypothesis", "retest", "hyp_00000000"],
+    ["link", "ev_00000000", "causes", "hyp_00000000"],
+    ["link", "ev_00000000", "supports"],
+    ["link", "refute"],
+])
+def test_bad_hypothesis_and_link_usage_exits_2(cli, argv):
+    with pytest.raises(SystemExit) as exit_info:
+        cli(*argv)
+    assert exit_info.value.code == 2
+
+
+def test_link_errors_return_1_and_write_nothing(cli, disk_tool):
+    incident_id = investigating(cli)
+    hypothesis_id = added_hypothesis(cli, incident_id)
+    cli("check", incident_id, "get_disk_usage", "--no-payload")
+    evidence = evidence_of(incident_id)[0]
+    cli("link", evidence, "supports", hypothesis_id)
+    before = events(incident_id)
+
+    for argv, message in (
+        (["link", evidence, "contradicts", hypothesis_id], "already supports"),
+        (["link", "ev_ffffffff", "supports", hypothesis_id], "no evidence matches"),
+        (["link", "refute", "rel_ffffffff", "--reason", "x"], "no relation matches"),
+        (["link", "refute", "rel_ffffffff"], "--reason must not be empty"),
+    ):
+        code, _, err = cli(*argv)
+        assert code == 1 and message in err and "Traceback" not in err, (argv, err)
+    assert events(incident_id) == before
