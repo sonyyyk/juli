@@ -26,16 +26,18 @@ NAV_ITEMS = (
 )
 SETTINGS = ("settings", "Налаштування")
 NOT_READY = "З'явиться згодом"
-ICON = PROJECT_ROOT / "assets" / "icons" / "juli.svg"  # the one icon file
+ICON = PROJECT_ROOT / "assets" / "icons" / "juli.svg"  # the J mark (docs/design/brand)
+ALERT_ICON = PROJECT_ROOT / "assets" / "icons" / "juli-alert.svg"  # an active anomaly
+ALERT_REFRESH = 10  # seconds, as the pages' live fragments
 
-CREAM, LIME, BROWN = palette.CREAM, palette.LIME, palette.BROWN
+TEXT, LIVE, INK = palette.TEXT, palette.LIVE, palette.INK
 MUTED = palette.MUTED_OPACITY
 
 CSS = f"""<style>
 html, body, [data-testid="stApp"] {{ font-family: 'IBM Plex Sans', sans-serif; }}
 [data-testid="stApp"] {{
   background: radial-gradient(ellipse at 62% 38%, {rgba(*palette.CANVAS_GLOW)} 0%,
-              {rgba(palette.CREAM, 0)} 62%), {palette.CANVAS};
+              {rgba(palette.TEXT, 0)} 62%), {palette.CANVAS};
 }}
 [data-testid="stHeader"] {{ background: transparent; }}
 [data-testid="stToolbar"], [data-testid="stDecoration"] {{ display: none; }}
@@ -51,7 +53,7 @@ hr {{ border-color: {rgba(palette.SAGE, 0.6)} !important; }}
   position: fixed; left: 0; top: 0; bottom: 0; width: {NAV_WIDTH}px; z-index: 999990;
   background: {palette.NAV}; padding: 18px 0 20px; gap: 14px; align-items: center;
 }}
-.st-key-juli-nav img.juli-logo {{ width: 40px; height: 40px; margin: 0 auto 10px; display: block; }}
+.st-key-juli-nav img.juli-logo {{ width: 46px; height: auto; margin: 0 auto 10px; display: block; }}
 .st-key-juli-nav [data-testid="stPageLink"] a {{
   flex-direction: column; gap: 4px; padding: 2px 0; background: transparent !important;
   width: {NAV_WIDTH}px; justify-content: center;
@@ -59,19 +61,19 @@ hr {{ border-color: {rgba(palette.SAGE, 0.6)} !important; }}
 .st-key-juli-nav [data-testid="stPageLink"] a *, .st-key-juli-nav .juli-soon {{
   font-size: 10.5px !important; font-weight: 400 !important; line-height: 1.2;
   letter-spacing: -0.01em; white-space: nowrap;
-  color: {rgba(CREAM, MUTED["nav"])} !important; text-align: center;
+  color: {rgba(TEXT, MUTED["nav"])} !important; text-align: center;
 }}
 .st-key-juli-nav a::before, .st-key-juli-nav .juli-soon::before {{
   content: ""; display: block; width: 34px; height: 34px; border-radius: 50%; margin: 0 auto;
-  background: {rgba(CREAM, 0.16)};
+  background: {rgba(TEXT, 0.16)};
 }}
-.st-key-juli-nav [class*="st-key-nav-active"] a::before {{ background: {LIME}; }}
-.st-key-juli-nav [class*="st-key-nav-active"] a * {{ color: {CREAM} !important; font-weight: 500 !important; }}
+.st-key-juli-nav [class*="st-key-nav-active"] a::before {{ background: {LIVE}; }}
+.st-key-juli-nav [class*="st-key-nav-active"] a * {{ color: {TEXT} !important; font-weight: 500 !important; }}
 .st-key-juli-nav .juli-soon {{ cursor: default; width: {NAV_WIDTH}px; }}
 .st-key-juli-nav [data-testid="stElementContainer"], .st-key-juli-nav [class*="st-key-nav-"] {{
   width: {NAV_WIDTH}px !important; align-items: center;
 }}
-.st-key-juli-nav .juli-soon::before {{ background: none; border: 1.5px dashed {rgba(CREAM, 0.4)}; }}
+.st-key-juli-nav .juli-soon::before {{ background: none; border: 1.5px dashed {rgba(TEXT, 0.4)}; }}
 .st-key-juli-nav > :has(.st-key-nav-settings) {{ margin-top: auto; }}
 
 /* the JULI column: brown, full height, chat inside */
@@ -81,8 +83,8 @@ hr {{ border-color: {rgba(palette.SAGE, 0.6)} !important; }}
 }}
 .st-key-juli-column > :has(.st-key-juli-messages) {{ flex: 1 1 auto; min-height: 0; overflow-y: auto; }}
 .st-key-juli-messages {{ padding-right: 4px; justify-content: flex-end; min-height: 100%; }}
-.juli-name {{ font-family: Unbounded, sans-serif; font-size: 22px; font-weight: 600; color: {CREAM}; }}
-.juli-note {{ font-size: 14px; color: {rgba(CREAM, MUTED["juli"])}; }}
+.juli-name {{ font-family: Unbounded, sans-serif; font-size: 22px; font-weight: 600; color: {TEXT}; }}
+.juli-note {{ font-size: 14px; color: {rgba(TEXT, MUTED["juli"])}; }}
 [data-testid="stChatMessageAvatarUser"], [data-testid="stChatMessageAvatarAssistant"] {{
   display: none;
 }}
@@ -95,20 +97,20 @@ hr {{ border-color: {rgba(palette.SAGE, 0.6)} !important; }}
 }}
 
 /* type on the canvas */
-h1, h2, h3, [data-testid="stHeading"] * {{ color: {CREAM} !important; }}
+h1, h2, h3, [data-testid="stHeading"] * {{ color: {TEXT} !important; }}
 h1, h2, h3 {{ font-family: Unbounded, sans-serif !important; }}
-.juli-status {{ font-size: 15px; color: {CREAM}; display: flex; align-items: center; gap: 10px; }}
-.juli-dot {{ width: 9px; height: 9px; border-radius: 50%; background: {LIME};
-  box-shadow: 0 0 10px 2px {rgba(LIME, 0.55)}; }}
-.juli-dot.off {{ background: transparent; border: 1.5px solid {CREAM}; box-shadow: none; }}
+.juli-status {{ font-size: 15px; color: {TEXT}; display: flex; align-items: center; gap: 10px; }}
+.juli-dot {{ width: 9px; height: 9px; border-radius: 50%; background: {LIVE};
+  box-shadow: 0 0 10px 2px {rgba(LIVE, 0.55)}; }}
+.juli-dot.off {{ background: transparent; border: 1.5px solid {TEXT}; box-shadow: none; }}
 .juli-headline {{ font-family: Unbounded, sans-serif; font-size: 44px; font-weight: 600;
-  line-height: 1.15; color: {CREAM}; margin: 18px 0 14px; letter-spacing: -0.01em; }}
-.juli-subtitle {{ font-size: 18px; color: {CREAM}; max-width: 34ch; }}
+  line-height: 1.15; color: {TEXT}; margin: 18px 0 14px; letter-spacing: -0.01em; }}
+.juli-subtitle {{ font-size: 18px; color: {TEXT}; max-width: 34ch; }}
 .juli-empty {{ margin-top: auto; }}
 .juli-bloom {{ width: 100%; max-width: 560px; height: auto; display: block; margin-left: auto; }}
 
 /* a light "paper" field under graphs and charts drawn for light backgrounds */
-.juli-paper {{ background: {palette.PAPER_FIELD}; color: {BROWN}; border-radius: 18px;
+.juli-paper {{ background: {palette.PAPER_FIELD}; color: {INK}; border-radius: 18px;
   padding: 14px 18px; }}
 </style>"""
 
@@ -117,15 +119,34 @@ def apply(current: str) -> None:
     """Draw the navigation and the styles; ``current`` is the key of the page shown."""
     st.markdown(CSS, unsafe_allow_html=True)
     with st.container(key="juli-nav"):
-        st.html(f'<img class="juli-logo" src="{logo_uri()}" alt="JULI">')
+        _logo()
         for key, title, page, _ in NAV_ITEMS:
             _item(key, title, page, current)
         _item(*SETTINGS, None, current)
 
 
-def logo_uri() -> str:
+@st.fragment(run_every=ALERT_REFRESH)
+def _logo() -> None:
+    """The mark; while monitoring has an active anomaly, the alert mark (golden outer line)."""
+    alert = _alert_now()
+    title = "JULI: є активна аномалія" if alert else "JULI"
+    st.html(f'<img class="juli-logo" src="{logo_uri(alert)}" alt="{title}" title="{title}">')
+
+
+@st.cache_data(ttl=ALERT_REFRESH, show_spinner=False)
+def _alert_now() -> bool:
+    from app.monitoring.analysis_service import run_monitoring_cycle
+    from app.ui.headline import active_anomaly
     try:
-        return "data:image/svg+xml;base64," + base64.b64encode(ICON.read_bytes()).decode()
+        return active_anomaly(run_monitoring_cycle())
+    except Exception:  # no data or a broken database: the ordinary mark
+        return False
+
+
+def logo_uri(alert: bool = False) -> str:
+    icon = ALERT_ICON if alert else ICON
+    try:
+        return "data:image/svg+xml;base64," + base64.b64encode(icon.read_bytes()).decode()
     except OSError:
         return ""
 

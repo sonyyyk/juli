@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>JULI</title><rect x="10" y="10" width="236" height="236" rx="58" fill="#280003"/><circle cx="128.00" cy="94.00" r="44" fill="#CACF85" opacity=".62"/><circle cx="160.34" cy="117.49" r="44" fill="#89977A" opacity=".62"/><circle cx="147.98" cy="155.51" r="44" fill="#D7D9B1" opacity=".62"/><circle cx="108.02" cy="155.51" r="44" fill="#3B5443" opacity=".62"/><circle cx="95.66" cy="117.49" r="44" fill="#D1D49B" opacity=".62"/><circle cx="128" cy="128" r="14" fill="#280003"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 16 256 236" role="img" aria-label="JULI">
+<title>JULI</title>
+<g fill="none" stroke-width="9" stroke-linecap="round">
+  <path d="M44 82 H116 A22 22 0 0 1 138 104 V170 A26 26 0 0 1 86 170" stroke="#3B5443"/>
+  <path d="M14 67 H116 A37 37 0 0 1 153 104 V170 A41 41 0 0 1 71 170" stroke="#83A27D"/>
+  <path d="M60 52 H116 A52 52 0 0 1 168 104 V170 A56 56 0 0 1 56 170" stroke="#CBEFB6"/>
+  <path d="M4 37 H116 A67 67 0 0 1 183 104 V170 A71 71 0 0 1 41 170" stroke="#D0F0BD"/>
+</g>
+<circle cx="218" cy="48" r="26" fill="#F2D27A"/>
+</svg>

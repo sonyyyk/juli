@@ -35,12 +35,16 @@ class FakeWebview:
 
     def __init__(self):
         self.created, self.loaded, self.started = None, [], None
-        self.scripts = []
+        self.scripts, self.page_takes_url = [], False
         self.window = SimpleNamespace(events=SimpleNamespace(closed=Event(), minimized=Event(),
                                                              restored=Event()),
                                       load_url=lambda url: self.loaded.append(("url", url)),
                                       load_html=lambda html: self.loaded.append(("html", html)),
-                                      evaluate_js=self.scripts.append)
+                                      evaluate_js=self.evaluate_js)
+
+    def evaluate_js(self, script):
+        self.scripts.append(script)
+        return self.page_takes_url if "juliGo" in script else None
 
     def create_window(self, title, **kwargs):
         self.created = (title, kwargs)
@@ -72,7 +76,7 @@ def test_minimizing_the_window_tells_the_page():
     shell_webview.run(FakeServer(), webview_module=webview)
     webview.window.events.minimized.fire()
     webview.window.events.restored.fire()
-    assert webview.scripts == [
+    assert [s for s in webview.scripts if "juliGo" not in s] == [
         "window.dispatchEvent(new CustomEvent('juli-window', {detail: 'minimized'}))",
         "window.dispatchEvent(new CustomEvent('juli-window', {detail: 'restored'}))"]
 
@@ -88,8 +92,37 @@ def test_window_shows_the_start_page_then_the_dashboard_and_closing_stops_it():
     assert (options["width"], options["height"], options["min_size"]) == (1400, 900, (900, 600))
     assert webview.loaded == [("url", "http://127.0.0.1:5555/")]
     assert webview.started["gui"] == "qt"
-    assert webview.started["icon"] == str(shell_webview.ICON_PATH)
+    assert webview.started["icon"] == str(shell_webview.WINDOW_ICON_PATH)
     assert server.stops >= 1  # closed event (and the final stop)
+
+
+def test_the_start_page_takes_the_url_and_fades_over_itself():
+    webview = FakeWebview()
+    webview.page_takes_url = True
+
+    shell_webview.run(FakeServer(), webview_module=webview)
+
+    assert webview.loaded == []  # the page opens the dashboard after its animation
+    assert any('window.juliGo("http://127.0.0.1:5555/")' in s for s in webview.scripts)
+
+
+def test_the_start_page_plays_the_reference_once():
+    reference = (PROJECT / "docs" / "design" / "brand" / "juli-start-anim.html").read_text()
+    assert shell_webview.START_ANIMATION_PATH.read_text() == reference  # the copy is exact
+    html = shell_webview.LOADING_HTML
+    script = reference.split("<script>")[1].split("</script>")[0]
+    svg = reference[reference.index("<svg"):reference.index("</svg>") + 6]
+    assert script in html and svg in html  # the reference's mark and renderAt, unchanged
+    driver = shell_webview.START_DRIVER
+    assert "requestAnimationFrame(step)" in driver and "renderAt(0)" in driver
+    assert "renderAt(TOTAL)" in driver and "prefers-reduced-motion: reduce" in driver
+    assert "setInterval" not in driver and "loop" not in driver  # once, then the mark stays
+    assert "background:#0E0909" in html and "justify-content:center" in html
+
+
+def test_a_page_without_the_animation_still_opens_the_dashboard(tmp_path):
+    html = shell_webview.start_html(tmp_path / "missing.html")
+    assert "juliGo" not in html and "data:image/svg+xml;base64," in html
 
 
 def test_a_failed_start_shows_an_error_page_with_escaped_log():
@@ -100,6 +133,16 @@ def test_a_failed_start_shows_an_error_page_with_escaped_log():
     kind, html = webview.loaded[0]
     assert kind == "html" and "не вдалося запустити" in html
     assert "Traceback &lt;b&gt;" in html
+
+
+def test_the_window_icon_is_a_transparent_png_of_the_mark():
+    from PIL import Image
+    image = Image.open(shell_webview.WINDOW_ICON_PATH)
+    assert image.mode == "RGBA" and image.size == (256, 256)
+    assert image.getpixel((0, 0))[3] == 0  # no background
+    left, top, right, bottom = image.getbbox()  # the mark, with a small margin, centred
+    assert min(left, top, 256 - right, 256 - bottom) >= 10
+    assert abs(left - (256 - right)) <= 2 and abs(top - (256 - bottom)) <= 4
 
 
 def test_missing_icon_is_not_passed(tmp_path):
@@ -156,7 +199,7 @@ def test_the_icon_is_one_replaceable_svg_file():
     assert root.tag.endswith("svg")
     assert not any(el.tag.split("}")[-1] in ("script", "foreignObject") for el in root.iter())
     template = (PROJECT / "deploy" / "desktop" / "juli.desktop.in").read_text()
-    assert "Icon=@PROJECT@/assets/icons/juli.svg" in template
+    assert "\nIcon=juli\n" in template  # from the hicolor theme (install.sh)
     assert shell_webview.ICON_PATH == icon
 
 
@@ -171,10 +214,16 @@ def test_install_and_uninstall_touch_only_the_given_home(tmp_path):
     entry = tmp_path / "data" / "applications" / "juli.desktop"
     text = entry.read_text()
     assert f"Exec={PROJECT}/.venv/bin/python -m app.desktop" in text
-    assert f"Icon={PROJECT}/assets/icons/juli.svg" in text and "@PROJECT@" not in text
+    assert "\nIcon=juli\n" in text and "@PROJECT@" not in text
+    icons = tmp_path / "data" / "icons" / "hicolor"
+    for size in (16, 24, 32, 48, 64, 128, 256, 512):
+        assert (icons / f"{size}x{size}" / "apps" / "juli.png").read_bytes() == (
+            PROJECT / "assets" / "icons" / "png" / f"juli-{size}.png").read_bytes()
+    assert (icons / "scalable" / "apps" / "juli.svg").exists()
     if shutil.which("desktop-file-validate"):
         assert subprocess.run(["desktop-file-validate", str(entry)]).returncode == 0
 
     undone = subprocess.run([str(script / "uninstall.sh")], env=env, capture_output=True,
                             text=True, timeout=60)
     assert undone.returncode == 0 and not entry.exists()
+    assert not list(icons.rglob("juli.*"))

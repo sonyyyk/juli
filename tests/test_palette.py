@@ -1,4 +1,4 @@
-"""The JULI palette (UI brief 2): only the eight brief colours, contrast of every
+"""The JULI palette (brand 09.12.2026): only the ten brand colours, contrast of every
 text / background pair in use, and the Streamlit theme kept equal to ``app/palette.py``."""
 
 from pathlib import Path
@@ -14,7 +14,9 @@ from app.ui import frame
 
 PROJECT = Path(__file__).resolve().parent.parent
 TEXT, LINE = 4.5, 3.0  # WCAG 2.1: text, graphical objects
-BRIEF = {"#280003", "#2D1513", "#322A23", "#3B5443", "#89977A", "#D7D9B1", "#D1D49B", "#CACF85"}
+BRAND = {"#0E0909", "#181110", "#221917", "#2E2622", "#3B5443", "#83A27D", "#CBEFB6", "#D0F0BD",
+         "#F2D27A", "#E0B450"}
+DARK = ("#0E0909", "#181110", "#221917")  # bg, surface, surface2
 
 
 def _theme() -> dict:
@@ -24,32 +26,56 @@ def _theme() -> dict:
 def test_contrast_function():
     assert palette.contrast("#000000", "#FFFFFF") == pytest.approx(21.0)
     assert palette.contrast("#FFFFFF", "#FFFFFF") == pytest.approx(1.0)
-    assert palette.contrast(palette.SIDEBAR_TEXT, palette.SIDEBAR) == pytest.approx(5.70, abs=0.01)
+    assert palette.contrast(palette.TEXT, palette.BG) == pytest.approx(15.90, abs=0.01)
 
 
-def test_only_brief_colours():
-    assert set(palette.BRIEF) == BRIEF
+def test_only_brand_colours():
+    assert set(palette.BRAND) == BRAND
+    assert palette.DERIVED == ()
     colours = {value for name, value in vars(palette).items()
                if name.isupper() and isinstance(value, str) and value.startswith("#")}
-    # white paper of exported figures, and the two derived colours of the monitoring page
-    assert colours - BRIEF == {palette.PAPER, *palette.DERIVED}
+    assert colours - BRAND == {palette.PAPER}  # white paper of exported figures
     for text in ((PROJECT / ".streamlit" / "config.toml").read_text(),
                  streamlit_style.CSS, frame.CSS):
-        assert set(re.findall(r"#[0-9A-F]{6}", text)) <= BRIEF
-        # translucent colours too: rgba() of one of the eight (e.g. the canvas glow)
+        assert set(re.findall(r"#[0-9A-F]{6}", text)) <= BRAND
+        # translucent colours too: rgba() of one of the ten (e.g. the canvas glow)
         for red, green, blue in re.findall(r"rgba\((\d+),(\d+),(\d+),", text):
-            assert f"#{int(red):02X}{int(green):02X}{int(blue):02X}" in BRIEF
+            assert f"#{int(red):02X}{int(green):02X}{int(blue):02X}" in BRAND
 
 
-def test_brief_roles():
-    assert (palette.SIDEBAR, palette.SIDEBAR_TEXT) == ("#3B5443", "#D7D9B1")
-    assert (palette.ACTIVE, palette.ACTIVE_TEXT) == ("#280003", "#CACF85")
-    assert (palette.PAGE, palette.SOFT, palette.SECONDARY) == ("#D7D9B1", "#D1D49B", "#89977A")
-    assert (palette.INK, palette.INK_SECONDARY, palette.ACCENT) == ("#2D1513", "#322A23",
-                                                                    "#280003")
-    assert (palette.SUPPORTED, palette.TESTING, palette.REFUTED) == ("#3B5443", "#CACF85",
-                                                                     "#280003")
-    assert (graph_style.SUPPORTS_LINE, graph_style.CONTRADICTS_LINE) == ("#3B5443", "#280003")
+def test_brand_roles():
+    """Old role -> new colour (the table in docs/brand_report.md)."""
+    assert (palette.CANVAS, palette.NAV, palette.JULI_COLUMN) == ("#0E0909", "#181110", "#221917")
+    assert (palette.FIELD, palette.FIELD_BORDER) == ("#181110", "#83A27D")
+    assert (palette.TEXT, palette.LIVE, palette.DEEP) == ("#D0F0BD", "#F2D27A", "#0E0909")
+    assert (palette.PAGE, palette.SOFT, palette.SECONDARY) == ("#D0F0BD", "#CBEFB6", "#83A27D")
+    assert (palette.INK, palette.INK_SECONDARY, palette.ACCENT) == ("#0E0909", "#2E2622",
+                                                                    "#3B5443")
+    assert (palette.SUPPORTED, palette.TESTING, palette.REFUTED) == ("#3B5443", "#F2D27A",
+                                                                     "#2E2622")
+    assert (palette.RESOLVED, palette.ON_RESOLVED) == ("#83A27D", "#0E0909")
+    assert (palette.ISO_ACCENT, palette.ISO_LINE, palette.ISO_TEXT) == ("#F2D27A", "#D0F0BD",
+                                                                        "#D0F0BD")
+    assert (graph_style.SUPPORTS_LINE, graph_style.CONTRADICTS_LINE) == ("#3B5443", "#0E0909")
+
+
+def test_the_pairs_that_do_not_pass_are_kept_out_of_text_and_edges():
+    """Why some brand colours have narrow roles (the palette's docstring)."""
+    for background in DARK:
+        assert palette.contrast(palette.BORDER, background) < LINE  # divider only
+        assert palette.contrast(palette.GREEN_DEEP, background) < LINE  # fill only
+        assert palette.contrast(palette.FIELD_BORDER, background) >= LINE
+    for colour in (palette.SAGE, palette.GOLD_DEEP, palette.GOLD):
+        assert palette.contrast(colour, palette.PAGE) < LINE  # never ink on the paper
+    for name in ("FIELD_BORDER", "LIVE", "TEXT", "ISO_TEXT", "ISO_ACCENT"):
+        assert getattr(palette, name) not in (palette.BORDER, palette.GREEN_DEEP), name
+    assert palette.GOLD_DEEP not in vars(graph_style).values()
+
+
+def test_text_on_every_dark_background():
+    for background in DARK:
+        for text in (palette.TEXT, palette.GOLD, palette.GREEN_LIGHT, palette.SAGE):
+            assert palette.contrast(text, background) >= TEXT, (text, background)
 
 
 def test_three_actors_differ():
@@ -98,27 +124,26 @@ def test_menu_colours():
     assert palette.contrast(palette.SIDEBAR_CONTROL, palette.SIDEBAR) >= LINE
 
 
-def test_testing_lime_is_never_text_on_light_backgrounds():
+def test_testing_gold_is_never_text_on_light_backgrounds():
     assert palette.contrast(palette.TESTING, palette.PAGE) < TEXT  # why the rule exists
     assert palette.TESTING not in graph_style.ACTOR_COLOR.values()
     assert palette.TESTING not in graph_style.STATUS_TEXT.values()
 
 
-def test_living_bloom_roles():
-    """UI spec v2: canvas FOREST, navigation WINE, JULI column BROWN, light text, LIME accent."""
-    assert (palette.CANVAS, palette.NAV, palette.JULI_COLUMN) == ("#3B5443", "#280003", "#2D1513")
-    assert (palette.TEXT, palette.LIVE) == ("#D7D9B1", "#CACF85")
-    assert palette.CANVAS_GLOW == ("#D7D9B1", 0.06)  # instead of #46634f (not in the palette)
-    assert set(palette.BLOOM.values()) <= BRIEF
+def test_dark_window_roles():
+    """Canvas BG, navigation SURFACE, JULI column SURFACE2, light text, GOLD accent."""
+    assert palette.CANVAS_GLOW == ("#D0F0BD", 0.04)
+    assert set(palette.BLOOM.values()) <= BRAND
     for place, background in (("canvas", palette.CANVAS), ("juli", palette.JULI_COLUMN),
                               ("nav", palette.NAV)):
         assert palette.contrast(palette.TEXT, background) >= TEXT, place
         muted = palette.blend(palette.TEXT, palette.MUTED_OPACITY[place], background)
         assert palette.contrast(muted, background) >= TEXT, place
-    for background in (palette.CANVAS, palette.JULI_COLUMN):
+    for background in (palette.CANVAS, palette.JULI_COLUMN, palette.NAV):
         assert palette.contrast(palette.LIVE, background) >= TEXT
         assert palette.contrast(palette.FIELD_BORDER, background) >= LINE
     assert palette.contrast(palette.TEXT, palette.FIELD) >= TEXT
+    assert palette.contrast(palette.FIELD_BORDER, palette.FIELD) >= LINE
     bubble = palette.blend(palette.USER_BUBBLE[0], palette.USER_BUBBLE[1], palette.JULI_COLUMN)
     assert palette.contrast(palette.TEXT, bubble) >= TEXT
 
@@ -132,7 +157,7 @@ def test_streamlit_theme_matches_the_palette():
     assert main["primaryColor"] == main["linkColor"] == palette.LIVE
     assert main["borderColor"] == palette.FIELD_BORDER and main["showWidgetBorder"] is True
     assert (main["dataframeHeaderBackgroundColor"], main["dataframeHeaderTextColor"]) == (
-        palette.BROWN, palette.TEXT)
+        palette.SURFACE2, palette.TEXT)
     assert main["chartCategoricalColors"] == palette.CHART
     assert (side["backgroundColor"], side["textColor"], side["primaryColor"],
             side["secondaryBackgroundColor"]) == (palette.JULI_COLUMN, palette.TEXT,
@@ -152,8 +177,9 @@ def test_streamlit_theme_matches_the_palette():
         assert palette.contrast(section["textColor"], section["secondaryBackgroundColor"]) >= TEXT
         assert palette.contrast(section["linkColor"], section["backgroundColor"]) >= TEXT
         assert palette.contrast(section["borderColor"], section["backgroundColor"]) >= LINE
-    # primary buttons: dark text on the light LIME (streamlit_style.CSS)
-    assert palette.contrast(palette.BROWN, main["primaryColor"]) >= TEXT
+    # primary buttons: dark text on the light GOLD (streamlit_style.CSS)
+    assert f"color: {palette.BG} !important" in streamlit_style.CSS
+    assert palette.contrast(palette.BG, main["primaryColor"]) >= TEXT
 
 
 def test_status_cells_and_incident_labels():
@@ -171,18 +197,16 @@ def test_status_cells_and_incident_labels():
                                                                          0, 0, 0)
 
 
-def test_desktop_start_page_is_wine_with_a_large_icon():
-    import base64
+def test_desktop_start_page_is_bg_with_the_mark():
     from app.desktop import shell_webview
     html = shell_webview.LOADING_HTML
-    animation = shell_webview.ANIMATED_ICON_PATH.read_bytes()
-    assert base64.b64encode(animation).decode() in html  # the one-shot bloom, not the static icon
-    assert f"background:{palette.WINE}" in html
-    assert "data:image/svg+xml;base64," in html  # the icon as the logo
-    assert f'width="{shell_webview.LOGO_SIZE}"' in html and shell_webview.LOGO_SIZE >= 256
-    for text in (palette.LIME, palette.CREAM):
-        assert f"color:{text}" in html
-        assert palette.contrast(text, palette.WINE) >= TEXT
+    assert f"background:{palette.BG}" in html and shell_webview.MARK_WIDTH >= 256
+    assert set(re.findall(r"#[0-9A-F]{6}", html)) <= BRAND
+    error = shell_webview.error_html(shell_webview.DashboardStartError("x", "log"))
+    assert f"color:{palette.GOLD}" in error and f"color:{palette.TEXT}" in error
+    for text in (palette.GOLD, palette.TEXT):
+        assert palette.contrast(text, palette.BG) >= TEXT
+    assert palette.contrast(palette.TEXT, palette.SURFACE2) >= TEXT  # the log
 
 
 def test_dashboard_chart_lines_are_visible_and_distinct():
@@ -191,7 +215,7 @@ def test_dashboard_chart_lines_are_visible_and_distinct():
         assert palette.contrast(colour, palette.PAPER_FIELD) >= LINE, colour
     styles = list(palette.CHART_SERIES.values())
     assert len({(colour, tuple(dash)) for colour, dash, _ in styles}) == 3
-    # the two near-black hues (Disk, RAM) differ by the dash pattern
+    # the two near-black hues (Disk BG, RAM BORDER) differ by the dash pattern
     assert palette.CHART_SERIES["RAM"][1] and not palette.CHART_SERIES["Disk"][1]
 
 
@@ -207,10 +231,10 @@ def test_usage_chart_uses_the_series_styles():
     assert spec["config"]["background"] == palette.PAPER_FIELD
 
 
-def test_borders_are_visible():
-    for background in (palette.PAGE, palette.SOFT):
-        assert palette.contrast(palette.BORDER, background) >= LINE
-    assert palette.contrast(palette.SAGE, palette.PAGE) < LINE  # why SAGE is not the border
+def test_lines_on_the_paper_are_visible():
+    for background in (palette.PAGE, palette.SOFT, palette.PAPER):
+        for line in (palette.STRUCTURE_LINE, palette.SUPPORTS_LINE, palette.CONTRADICTS_LINE):
+            assert palette.contrast(line, background) >= LINE
 
 
 def test_frame_css_uses_the_roles():
@@ -227,16 +251,24 @@ def test_who_label_stays_readable_on_hypothesis_fills_and_llm_is_italic():
     from app.memory.map.dot import _who
     labels = graph_style.LABELS["uk"]
     fill, _, ink, _ = palette.HYPOTHESIS_STYLE["refuted"]
-    assert palette.contrast(graph_style.ACTOR_COLOR["user"], fill) < TEXT  # wine on wine
+    assert palette.contrast(graph_style.ACTOR_COLOR["user"], fill) < TEXT  # near-black on dark
     assert f'<font color="{ink}">' in _who(labels, "hypothesis", "user", on=fill, ink=ink)
     assert "<i>" in _who(labels, "link", "llm") and "<i>" not in _who(labels, "link", "user")
 
 
-def test_icons_keep_the_design():
-    static = (PROJECT / "assets" / "icons" / "juli.svg").read_text()
-    animated = (PROJECT / "assets" / "icons" / "juli-anim.svg").read_text()
-    assert static.count('opacity=".62"') == 5  # five petals, opacity is the design
-    assert "to{opacity:.62}" in animated  # the bloom ends at the same opacity
-    assert "infinite" not in animated  # plays once, the flower stays
-    for svg in (static, animated):
-        assert set(re.findall(r"#[0-9A-F]{6}", svg)) <= BRIEF
+def test_the_icons_are_the_brand_mark():
+    brand = PROJECT / "docs" / "design" / "brand"
+    icons = PROJECT / "assets" / "icons"
+    assert (icons / "juli.svg").read_bytes() == (brand / "juli-mark-dark.svg").read_bytes()
+    assert (icons / "juli-alert.svg").read_bytes() == (brand / "juli-mark-alert.svg").read_bytes()
+    assert not (icons / "juli-anim.svg").exists()  # the S4 flower is in docs/design/archive
+    assert (PROJECT / "docs" / "design" / "archive" / "juli-s4.svg").exists()
+    for name in ("juli-mark-dark", "juli-mark-light", "juli-mark-alert"):
+        svg = (brand / f"{name}.svg").read_text()
+        assert set(re.findall(r"#[0-9A-F]{6}", svg)) <= BRAND
+        assert "<rect" not in svg  # no background
+    # the alert mark differs only by the golden outer line
+    dark = (brand / "juli-mark-dark.svg").read_text().splitlines()
+    alert = (brand / "juli-mark-alert.svg").read_text().splitlines()
+    changed = [(a, b) for a, b in zip(dark, alert) if a != b]
+    assert len(changed) == 1 and 'stroke="#F2D27A"' in changed[0][1]

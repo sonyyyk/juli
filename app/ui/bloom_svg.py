@@ -61,7 +61,7 @@ def bloom_svg(vitals: Vitals, previous: Geometry | None = None, uid: str = "b") 
         if now is None:
             shapes.append(
                 f'<circle class="petal nodata" cx="{x:.1f}" cy="{y:.1f}" r="{R_MIN}" fill="none" '
-                f'stroke="{palette.CREAM}" stroke-opacity="{NO_DATA_OPACITY}" stroke-width="1.5" '
+                f'stroke="{palette.TEXT}" stroke-opacity="{NO_DATA_OPACITY}" stroke-width="1.5" '
                 f'stroke-dasharray="5 6"/>')
         else:
             radius, opacity = now

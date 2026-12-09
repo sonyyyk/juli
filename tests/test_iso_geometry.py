@@ -16,7 +16,7 @@ from app.ui.iso import component, horizon, scene
 from app.ui.iso import data as iso_data
 from app.ui.iso import geometry as g
 
-ALLOWED = set(palette.BRIEF) | set(palette.DERIVED)
+ALLOWED = set(palette.BRAND)
 LATEST = "2026-12-08T10:00:00+00:00"
 NOW = datetime(2026, 12, 8, 10, 0, 4, tzinfo=timezone.utc)
 

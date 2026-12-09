@@ -12,7 +12,7 @@ from app.ui import bloom_svg as bloom
 from app.ui import headline as hl
 from app.ui import vitals as vt
 
-BRIEF = set(palette.BRIEF)
+BRIEF = set(palette.BRAND)
 LATEST = "2026-12-08T10:00:00+00:00"
 
 
@@ -155,6 +155,17 @@ def test_memory_disk_and_waiting():
 def test_thresholds_come_from_monitoring():
     assert hl.headline(monitoring(cpu=60, thresholds={"cpu_usage": 50.0})).title == \
         "Процесор щойно сягнув 60 %"
+
+
+def test_active_anomaly_for_the_alert_mark():
+    assert not hl.active_anomaly(monitoring())  # calm
+    assert not hl.active_anomaly(None) and not hl.active_anomaly(monitoring(state="no_data"))
+    assert not hl.active_anomaly(monitoring(state="stale", cpu=99))  # old data: unknown now
+    assert hl.active_anomaly(monitoring(cpu=95))  # above the threshold now
+    assert hl.active_anomaly(monitoring(memory=50, persistent=[run("memory_usage", 60)]))
+    assert not hl.active_anomaly(monitoring(persistent=[run("cpu_usage", 40, end="earlier")]))
+    assert not hl.active_anomaly(monitoring(psi=40))  # waiting alone is not an anomaly
+    assert hl.active_anomaly(monitoring(cpu=60, thresholds={"cpu_usage": 50.0}))
 
 
 @pytest.mark.parametrize("number, word", [(1, "секунду"), (2, "секунди"), (4, "секунди"),

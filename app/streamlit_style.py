@@ -19,10 +19,10 @@ STATUS_MARKDOWN = {"supported": "green", "refuted": "red", "testing": "yellow"}
 INCIDENT_STATUS_MARKDOWN = {"resolved": "blue"}  # blue = palette.RESOLVED
 
 # What the window frame (app/ui/frame.py) does not cover: text on primary buttons
-# (the primary colour is the light LIME, so the text is dark).
+# (the primary colour is the light GOLD, so the text is BG).
 CSS = f"""<style>
 button[kind="primary"], button[kind="primary"] * {{
-  color: {palette.BROWN} !important;
+  color: {palette.BG} !important;
 }}
 </style>"""
 
@@ -54,11 +54,11 @@ def usage_chart(frame: pd.DataFrame, x: str = "timestamp") -> alt.Chart:
                                     scale=alt.Scale(domain=series, range=list(widths))),
         tooltip=[x, "series:N", alt.Tooltip("%:Q", format=".1f")],
     ).properties(height=360).configure(
-        # drawn on a light "paper" field: the series colours are dark (>= 3:1 on CREAM)
+        # drawn on a light "paper" field: the series colours are dark (>= 3:1 on the paper)
         background=palette.PAPER_FIELD, padding=16,
     ).configure_axis(
-        labelColor=palette.INK, titleColor=palette.INK, gridColor=palette.STRAW,
-        domainColor=palette.UMBER, tickColor=palette.UMBER,
+        labelColor=palette.INK, titleColor=palette.INK, gridColor=palette.SOFT,
+        domainColor=palette.BORDER, tickColor=palette.BORDER,
         labelFont="IBM Plex Sans", titleFont="IBM Plex Sans",
     ).configure_legend(labelColor=palette.INK, labelFont="IBM Plex Sans",
     ).configure_view(stroke=None)

@@ -93,3 +93,13 @@ def test_the_router_opens_home_with_the_navigation():
     assert "juli-headline" in page and "juli-soon" in page  # the not-ready sections
     links = [element.proto.label for element in app.get("page_link")]
     assert links == ["Головна", "Пам'ять", "Моніторинг"]
+    assert 'class="juli-logo"' in page  # the J mark in the navigation
+
+
+def test_the_logo_turns_to_the_alert_mark():
+    import base64
+    from app.ui import frame
+    normal, alert = frame.logo_uri(False), frame.logo_uri(True)
+    assert base64.b64decode(normal.split(",", 1)[1]) == frame.ICON.read_bytes()
+    assert base64.b64decode(alert.split(",", 1)[1]) == frame.ALERT_ICON.read_bytes()
+    assert normal != alert

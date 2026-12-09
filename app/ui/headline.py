@@ -63,6 +63,24 @@ def headline(result: dict | None) -> Headline:
     return Headline(status, found[0], subtitle, True)
 
 
+def active_anomaly(result: dict | None) -> bool:
+    """True while monitoring has an active anomaly: the data are fresh and a metric is
+    above its threshold now or a persistent anomaly lasts up to the newest snapshot
+    (the same rules as the sentence; PSI alone is not an anomaly)."""
+    result = result if isinstance(result, dict) else {}
+    freshness = result.get("freshness") or {}
+    if freshness.get("state") != "fresh":
+        return False
+    latest = freshness.get("latest_snapshot_timestamp")
+    if any(isinstance(item, dict) and item.get("end") == latest and item.get("metric") in ORDER
+           for item in result.get("persistent_anomalies") or []):
+        return True
+    current = result.get("current") or {}
+    thresholds = result.get("thresholds") or {}
+    return any(_number(current.get(m)) and _number(thresholds.get(m))
+               and current[m] >= thresholds[m] for m in ORDER)
+
+
 def _lasting(metric: str, seconds: object) -> str:
     span = duration_text(seconds) if _number(seconds) and seconds > 0 else None
     if metric == "cpu_usage":

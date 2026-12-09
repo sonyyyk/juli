@@ -16,7 +16,7 @@ RADIUS_Y = 410          # px: vertical radius (the prototype's 820 px high ellip
 RADIUS_X = "62%"        # of the main area's width
 CONTAINER_TOP = 40      # px: the main block's top padding (app/ui/frame.py)
 HEADLINE_Y = CONTAINER_TOP + HERO_TOP   # the top of the headline on the page
-NOISE = rgba(palette.CREAM, 0.03)       # 1 px dots, ~3 % opacity
+NOISE = rgba(palette.TEXT, 0.03)       # 1 px dots, ~3 % opacity
 
 
 def _mix(a: str, b: str, k: float) -> str:

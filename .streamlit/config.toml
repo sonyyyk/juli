@@ -1,4 +1,4 @@
-# JULI theme: UI spec v2 "living bloom" (dark canvas) with the brief-2 status badges.
+# JULI theme: brand 09.12.2026 ("barely warm black" + gold) with status badges.
 # Values mirror app/palette.py; a test keeps them equal. Read when Streamlit runs from the
 # repository root (README, desktop app). Fonts are local files in app/static/fonts (OFL),
 # served by Streamlit itself: nothing is loaded from the internet.
@@ -28,48 +28,48 @@ weight = 500
 base = "dark"
 font = "IBM Plex Sans"
 headingFont = "Unbounded"
-primaryColor = "#CACF85"            # LIVE (LIME): toggles, links, selection; 5.04:1 on CANVAS
-backgroundColor = "#3B5443"         # CANVAS (FOREST)
-secondaryBackgroundColor = "#322A23"  # FIELD (UMBER): CREAM text 9.69:1
-textColor = "#D7D9B1"               # TEXT (CREAM), 5.70:1 on CANVAS
-borderColor = "#D1D49B"             # FIELD_BORDER (STRAW): 5.37:1 on CANVAS
-dataframeBorderColor = "#89977A"    # SAGE: table grid lines (decorative)
+primaryColor = "#F2D27A"            # LIVE (GOLD): toggles, links, selection; 13.45:1 on CANVAS
+backgroundColor = "#0E0909"         # CANVAS (BG)
+secondaryBackgroundColor = "#181110"  # FIELD (SURFACE): TEXT 14.99:1
+textColor = "#D0F0BD"               # TEXT, 15.90:1 on CANVAS
+borderColor = "#83A27D"             # FIELD_BORDER (SAGE): 7.00:1 on CANVAS
+dataframeBorderColor = "#83A27D"    # SAGE: table grid lines
 showWidgetBorder = true
-linkColor = "#CACF85"               # LIVE
-dataframeHeaderBackgroundColor = "#2D1513"  # BROWN
-dataframeHeaderTextColor = "#D7D9B1"        # CREAM, 11.76:1
+linkColor = "#F2D27A"               # LIVE
+dataframeHeaderBackgroundColor = "#221917"  # SURFACE2
+dataframeHeaderTextColor = "#D0F0BD"        # TEXT, 13.84:1
 greenColor = "#3B5443"              # SUPPORTED (badges: colour + mark)
 greenBackgroundColor = "#3B5443"
-greenTextColor = "#D7D9B1"          # 5.70:1
-redColor = "#280003"                # REFUTED
-redBackgroundColor = "#280003"
-redTextColor = "#CACF85"            # 11.70:1
-yellowColor = "#CACF85"             # TESTING
-yellowBackgroundColor = "#CACF85"
-yellowTextColor = "#2D1513"         # 10.40:1
-blueColor = "#D1D49B"               # RESOLVED (neutral badge; also st.info)
-blueBackgroundColor = "#D1D49B"
-blueTextColor = "#2D1513"           # 11.07:1
-# CPU, RAM, Disk (palette.CHART); the chart sits on a light paper field (>= 3:1 on CREAM)
-chartCategoricalColors = ["#3B5443", "#322A23", "#280003"]
+greenTextColor = "#D0F0BD"          # 6.66:1
+redColor = "#2E2622"                # REFUTED (no red in the brand: dark plate + ✗)
+redBackgroundColor = "#2E2622"
+redTextColor = "#D0F0BD"            # 11.92:1
+yellowColor = "#F2D27A"             # TESTING
+yellowBackgroundColor = "#F2D27A"
+yellowTextColor = "#0E0909"         # 13.45:1
+blueColor = "#83A27D"               # RESOLVED (neutral badge; also st.info)
+blueBackgroundColor = "#83A27D"
+blueTextColor = "#0E0909"           # 7.00:1
+# CPU, RAM, Disk (palette.CHART); the chart sits on a light paper field (>= 3:1 on TEXT)
+chartCategoricalColors = ["#3B5443", "#2E2622", "#0E0909"]
 
 [theme.sidebar]
 # Only the Memory Map uses the sidebar (filters and the incident list).
-backgroundColor = "#2D1513"         # JULI_COLUMN (BROWN)
-textColor = "#D7D9B1"               # 11.76:1
-primaryColor = "#CACF85"            # LIVE, 10.40:1
-secondaryBackgroundColor = "#322A23"  # FIELD
-borderColor = "#D1D49B"             # FIELD_BORDER, 11.07:1
-linkColor = "#CACF85"
+backgroundColor = "#221917"         # JULI_COLUMN (SURFACE2)
+textColor = "#D0F0BD"               # 13.84:1
+primaryColor = "#F2D27A"            # LIVE, 11.71:1
+secondaryBackgroundColor = "#181110"  # FIELD
+borderColor = "#83A27D"             # FIELD_BORDER, 6.09:1
+linkColor = "#F2D27A"
 greenColor = "#3B5443"
 greenBackgroundColor = "#3B5443"
-greenTextColor = "#D7D9B1"
-redColor = "#280003"
-redBackgroundColor = "#280003"
-redTextColor = "#CACF85"
-yellowColor = "#CACF85"
-yellowBackgroundColor = "#CACF85"
-yellowTextColor = "#2D1513"
-blueColor = "#D1D49B"
-blueBackgroundColor = "#D1D49B"
-blueTextColor = "#2D1513"
+greenTextColor = "#D0F0BD"
+redColor = "#2E2622"
+redBackgroundColor = "#2E2622"
+redTextColor = "#D0F0BD"
+yellowColor = "#F2D27A"
+yellowBackgroundColor = "#F2D27A"
+yellowTextColor = "#0E0909"
+blueColor = "#83A27D"
+blueBackgroundColor = "#83A27D"
+blueTextColor = "#0E0909"

@@ -1,0 +1,27 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#0E0909}#st{width:600px;height:600px;display:flex;align-items:center;justify-content:center;background:#0E0909}
+svg{width:400px;height:auto;overflow:visible}</style></head><body><div id="st">
+<svg viewBox="-6 16 256 236"><g fill="none" stroke-width="9" stroke-linecap="round" id="lines">
+<path d="M44 82 H116 A22 22 0 0 1 138 104 V170 A26 26 0 0 1 86 170" stroke="#3B5443"/>
+<path d="M14 67 H116 A37 37 0 0 1 153 104 V170 A41 41 0 0 1 71 170" stroke="#83A27D"/>
+<path d="M60 52 H116 A52 52 0 0 1 168 104 V170 A56 56 0 0 1 56 170" stroke="#CBEFB6"/>
+<path d="M4 37 H116 A67 67 0 0 1 183 104 V170 A71 71 0 0 1 41 170" stroke="#D0F0BD"/></g>
+<circle id="glow" cx="218" cy="48" r="26" fill="#F2D27A" opacity="0"/><circle id="dot" cx="218" cy="48" r="26" fill="#F2D27A"/></svg></div>
+<script>
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2, easeOut=t=>1-Math.pow(1-t,3);
+const back=t=>{const c=1.7;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)}, clamp=x=>Math.max(0,Math.min(1,x));
+const paths=[...document.querySelectorAll('#lines path')], lens=paths.map(p=>p.getTotalLength());
+const dot=document.getElementById('dot'), glow=document.getElementById('glow');
+const D=1500, stag=110, L=520, G=600, outer=3;
+window.TOTAL=D+L+G;
+window.renderAt=t=>{
+  paths.forEach((p,i)=>{const f=ease(clamp((t-(outer-i)*stag)/D));p.style.strokeDasharray=lens[i];p.style.strokeDashoffset=lens[i]*(1-f);
+    p.style.opacity=f>0.001?1:0;});
+  glow.setAttribute('opacity',0);
+  if(t<=D){const pt=paths[outer].getPointAtLength(lens[outer]*ease(clamp(t/D)));dot.setAttribute('cx',pt.x);dot.setAttribute('cy',pt.y);dot.setAttribute('r',t<60?12*t/60:12);}
+  else if(t<=D+L){const u=ease((t-D)/L),s={x:41,y:170},c={x:110,y:-40},e={x:218,y:48};
+    dot.setAttribute('cx',(1-u)**2*s.x+2*(1-u)*u*c.x+u*u*e.x);dot.setAttribute('cy',(1-u)**2*s.y+2*(1-u)*u*c.y+u*u*e.y);dot.setAttribute('r',12+14*back(u));}
+  else{const g=clamp((t-D-L)/G);dot.setAttribute("cx",218);dot.setAttribute("cy",48);dot.setAttribute("r",26);
+    glow.setAttribute('r',26+30*easeOut(g));glow.setAttribute('opacity',(1-g)*.45);}
+};
+</script></body></html>
