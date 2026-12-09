@@ -1,8 +1,8 @@
 """Home v3: «Розмова + граф пам'яті».
 
-Left, a panel with a switch «Розмова | Справи N»:
+Left, a panel with a switch «Розмова | Інциденти N»:
 - Розмова: the ordinary JULI chat (General Chat, D6: it never writes to memory);
-- Справи: the open cases and «+ Відкрити нову справу» (the user opens a case: the only
+- Інциденти: the open incidents and «+ Відкрити новий інцидент» (the user opens a case: the only
   write of this page, through ``MemoryRepository.open_incident``, as ``incident open``);
 - a case: its chronology from memory, read-only (LLM suggestions come with M5).
 Right, the memory graph (``app.ui.home_graph``: one component, mounted once) with the strip
@@ -32,7 +32,7 @@ from app.ui.iso import horizon
 
 HINTS = ("Що зараз найбільше навантажує систему?", "Чи вистачає пам'яті?",
          "Чому система могла сповільнитися?")
-CLOSED_NOTE = "Закриті справи — на сторінці «Пам'ять»"
+CLOSED_NOTE = "Закриті інциденти — на сторінці «Пам'ять»"
 
 ensure_schema()
 st.markdown(horizon.css(), unsafe_allow_html=True)
@@ -66,8 +66,8 @@ def tabs(count: int) -> None:
         chat_key = "tab-active-chat" if panel == "chat" else "tab-chat"
         cases_key = "tab-active-cases" if panel in ("cases", "case") else "tab-cases"
         st.button("Розмова", key=chat_key, on_click=show_panel, args=("chat",))
-        st.button(f"Справи **{count}**", key=cases_key, on_click=show_panel,
-                  args=("cases",), help=f"Відкриті справи: {count}")
+        st.button(f"Інциденти **{count}**", key=cases_key, on_click=show_panel,
+                  args=("cases",), help=f"Відкриті інциденти: {count}")
 
 
 # --- Розмова ----------------------------------------------------------------------------------
@@ -146,12 +146,12 @@ def _answer(result: dict) -> dict:
     return {"role": "assistant", "content": text, "error": True}
 
 
-# --- Справи -----------------------------------------------------------------------------------
+# --- Інциденти -----------------------------------------------------------------------------------
 
 def cases_panel(cases: list[home_view.Case]) -> None:
     with st.container(key="home-scroll"):
         if not cases:
-            st.html('<div class="home-note">Відкритих справ немає.</div>')
+            st.html('<div class="home-note">Відкритих інцидентів немає.</div>')
         for case in cases:
             frame = "testing" if case.testing else "plain"
             st.button(f"**{case.title}**  \n{case.status_text}"
@@ -161,18 +161,18 @@ def cases_panel(cases: list[home_view.Case]) -> None:
             new_case_form()
         else:
             with st.container(key="home-new"):
-                st.button("+ Відкрити нову справу", key="new_case",
+                st.button("+ Відкрити новий інцидент", key="new_case",
                           on_click=lambda: st.session_state.update(home_new_case=True))
         st.html(f'<div class="home-note">{CLOSED_NOTE}</div>')
 
 
 def new_case_form() -> None:
     with st.form("home_new_case_form", border=False):
-        title = st.text_input("Назва справи", max_chars=200,
+        title = st.text_input("Назва інциденту", max_chars=200,
                               placeholder="Наприклад: система гальмує після оновлення")
         symptom = st.text_area("Що відбувається (симптом)", max_chars=2000, height=90)
         left, right = st.columns(2)
-        opened = left.form_submit_button("Відкрити справу", type="primary")
+        opened = left.form_submit_button("Відкрити інцидент", type="primary")
         cancelled = right.form_submit_button("Скасувати", type="tertiary")
     if cancelled:
         st.session_state.home_new_case = False
@@ -193,13 +193,13 @@ def new_case_form() -> None:
 
 def case_panel(case_id: str | None) -> None:
     with st.container(key="home-back"):
-        st.button("← усі справи", key="back_to_cases", on_click=show_panel, args=("cases",))
+        st.button("← усі інциденти", key="back_to_cases", on_click=show_panel, args=("cases",))
     try:
         records = MemoryReader().incident_records(case_id) if case_id else None
     except MemoryMapError:
         records = None
     if records is None:
-        st.html('<div class="home-note">Цієї справи немає в пам\'яті.</div>')
+        st.html('<div class="home-note">Цього інциденту немає в пам\'яті.</div>')
         return
     incident = records.incident
     status = home_view.INCIDENT_STATUS_TEXT.get(incident.status, incident.status)

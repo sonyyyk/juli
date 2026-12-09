@@ -71,7 +71,7 @@ def test_the_same_statement_of_two_cases_is_one_card_that_opens_the_newest_case(
     old = decision("supported", "CPU load is caused by yes", updated="2026-12-07T10:00:00+00:00")
     new = decision("supported", "CPU  load is caused by YES", updated=DAY)
     card, = hv.graph_cards([old, new])
-    assert card.count_text == "×2 · 2 справи"
+    assert card.count_text == "×2 · 2 інциденти"
     assert card.incident_id == new.hypothesis.incident_id
     assert set(card.incident_ids) == {old.hypothesis.incident_id, new.hypothesis.incident_id}
 
@@ -117,7 +117,7 @@ def test_the_case_counter_counts_open_and_investigating_only():
     cases = hv.open_cases(items, [decision("testing", incident=tested.id)])
     assert len(cases) == 2
     assert cases[0].id == tested.id and cases[0].testing  # newest first, gold frame
-    assert not cases[1].testing and cases[1].status_text == "відкрита"
+    assert not cases[1].testing and cases[1].status_text == "відкритий"
 
 
 @pytest.fixture

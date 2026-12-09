@@ -1,8 +1,8 @@
 """What the home page (v3) shows from memory, without any UI toolkit.
 
-- the open cases (``open`` / ``investigating``) for the "Справи N" list and counter;
+- the open incidents (``open`` / ``investigating``) for the "Інциденти N" list and counter;
 - the cards of the memory graph: hypotheses (testing first) and knowledge, up to six,
-  identical statements of several cases merged into one card ("×2 · 2 справи");
+  identical statements of several cases merged into one card ("×2 · 2 інциденти");
 - a case's chronology: observations, hypotheses, checks -> results -> evidence.
 
 Everything comes from read-only records (``app.memory.map.reader``). Nothing here
@@ -16,8 +16,8 @@ from app.memory.map.reader import HypothesisDecision, IncidentRecords, IncidentS
 from app.memory.models import Knowledge, parse_utc
 
 OPEN_STATUSES = ("open", "investigating")
-INCIDENT_STATUS_TEXT = {"open": "відкрита", "investigating": "розслідується",
-                        "resolved": "вирішена", "unresolved": "не вирішена"}
+INCIDENT_STATUS_TEXT = {"open": "відкритий", "investigating": "розслідується",
+                        "resolved": "вирішений", "unresolved": "не вирішений"}
 HYPOTHESIS_STATUS_TEXT = {"proposed": "запропонована", "testing": "перевіряється",
                           "supported": "підтверджена", "refuted": "спростована",
                           "inconclusive": "без висновку"}
@@ -31,11 +31,11 @@ STYLE = {"supported": "supported", "testing": "testing", "refuted": "refuted",
          "proposed": "neutral", "inconclusive": "neutral", "knowledge": "knowledge"}
 MARK = {"supported": "✓", "testing": "?", "refuted": "✗", "inconclusive": "?"}
 EMPTY_HINTS = (
-    "Коли щось піде не так, відкрийте справу — тут з'являться гіпотези JULI.",
-    "Перевірки й докази справи зберігаються в пам'яті і з'єднуються з цим знаком.",
-    "Підтверджене знання з минулих справ теж буде тут.",
+    "Коли щось піде не так, відкрийте інцидент — тут з'являться гіпотези JULI.",
+    "Перевірки й докази інциденту зберігаються в пам'яті і з'єднуються з цим знаком.",
+    "Підтверджене знання з минулих інцидентів теж буде тут.",
 )
-CASE_CHAT_LATER = "Розмова у справі з'явиться в наступному етапі"
+CASE_CHAT_LATER = "Розмова в інциденті з'явиться в наступному етапі"
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,7 @@ class Card:
     def count_text(self) -> str:
         if self.count < 2:
             return ""
-        return f"×{self.count} · {self.cases} {plural(self.cases, 'справа', 'справи', 'справ')}"
+        return f"×{self.count} · {self.cases} {plural(self.cases, 'інцидент', 'інциденти', 'інцидентів')}"
 
 
 @dataclass

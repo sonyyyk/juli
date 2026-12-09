@@ -1,4 +1,4 @@
-"""The home page (v3) through ``streamlit.testing``: the panel «Розмова | Справи N» with the
+"""The home page (v3) through ``streamlit.testing``: the panel «Розмова | Інциденти N» with the
 ordinary JULI chat (General Chat, D6: it never writes to memory), the open cases, a case's
 chronology, opening a case, and the memory graph. No Ollama: a fake provider. Every test
 works on a temporary database (conftest)."""
@@ -55,7 +55,7 @@ def test_home_shows_the_chat_panel_and_the_graph():
     page = html(app)
     assert "Ще немає даних моніторингу" in page  # empty temporary database: no snapshots
     labels = [button.label for button in app.button]
-    assert "Розмова" in labels and "Справи **0**" in labels
+    assert "Розмова" in labels and "Інциденти **0**" in labels
     assert [b.label for b in app.button if b.key.startswith("hint-")] == list(home_page_hints())
     assert app.chat_input(key="juli_input") is not None
 
@@ -135,12 +135,12 @@ def test_the_cases_panel_lists_open_cases_with_the_counter(monkeypatch):
     tested = open_case("Logs grow", testing=True)
     plain = open_case("Fan is loud")
     app, _ = home()
-    assert "Справи **2**" in [button.label for button in app.button]
+    assert "Інциденти **2**" in [button.label for button in app.button]
     app.button(key="tab-cases").click().run()
     assert not app.exception
     keys = [button.key for button in app.button]
     assert f"case-testing-{tested.id}" in keys and f"case-plain-{plain.id}" in keys
-    assert "Закриті справи — на сторінці «Пам'ять»" in html(app)
+    assert "Закриті інциденти — на сторінці «Пам'ять»" in html(app)
     assert "new_case" in keys
 
 
@@ -154,10 +154,10 @@ def test_a_case_shows_its_chronology_without_a_chat_field(monkeypatch):
     app.run()
     assert not app.exception
     page = html(app)
-    assert "← усі справи" in [button.label for button in app.button]
+    assert "← усі інциденти" in [button.label for button in app.button]
     assert "доказ · list_top_processes:" in page and "підтримує гіпотезу" in page
-    assert "Розмова у справі з&#x27;явиться в наступному етапі" in page or \
-        "Розмова у справі з'явиться в наступному етапі" in page
+    assert "Розмова в інциденті з&#x27;явиться в наступному етапі" in page or \
+        "Розмова в інциденті з'явиться в наступному етапі" in page
     assert not app.chat_input  # no field until the case chat exists (M5)
     assert memory_rows() == before  # reading a case writes nothing
 
@@ -170,7 +170,7 @@ def test_the_user_opens_a_new_case_from_the_form():
     app.button(key="new_case").click().run()
     app.text_input[0].input("Система гальмує")
     app.text_area[0].input("Вікна відкриваються повільно")
-    next(b for b in app.button if b.label == "Відкрити справу").click().run()
+    next(b for b in app.button if b.label == "Відкрити інцидент").click().run()
     assert not app.exception
     with sqlite3.connect(get_db_path()) as connection:
         rows = connection.execute("SELECT id, title, status, opened_by FROM incidents").fetchall()
@@ -185,7 +185,7 @@ def test_an_empty_form_opens_nothing():
     app.session_state["home_panel"] = "cases"
     app.session_state["home_new_case"] = True
     app.run()
-    next(b for b in app.button if b.label == "Відкрити справу").click().run()
+    next(b for b in app.button if b.label == "Відкрити інцидент").click().run()
     assert memory_counts()["incidents"] == 0
     assert "Потрібні і назва, і симптом." in html(app)
 
