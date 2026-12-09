@@ -15,7 +15,7 @@ from app.ui import frame
 PROJECT = Path(__file__).resolve().parent.parent
 TEXT, LINE = 4.5, 3.0  # WCAG 2.1: text, graphical objects
 BRAND = {"#0E0909", "#181110", "#221917", "#2E2622", "#3B5443", "#83A27D", "#CBEFB6", "#D0F0BD",
-         "#F2D27A", "#E0B450"}
+         "#F0C844", "#D9AC2A"}
 DARK = ("#0E0909", "#181110", "#221917")  # bg, surface, surface2
 
 
@@ -47,14 +47,14 @@ def test_brand_roles():
     """Old role -> new colour (the table in docs/brand_report.md)."""
     assert (palette.CANVAS, palette.NAV, palette.JULI_COLUMN) == ("#0E0909", "#181110", "#221917")
     assert (palette.FIELD, palette.FIELD_BORDER) == ("#181110", "#83A27D")
-    assert (palette.TEXT, palette.LIVE, palette.DEEP) == ("#D0F0BD", "#F2D27A", "#0E0909")
+    assert (palette.TEXT, palette.LIVE, palette.DEEP) == ("#D0F0BD", "#F0C844", "#0E0909")
     assert (palette.PAGE, palette.SOFT, palette.SECONDARY) == ("#D0F0BD", "#CBEFB6", "#83A27D")
     assert (palette.INK, palette.INK_SECONDARY, palette.ACCENT) == ("#0E0909", "#2E2622",
                                                                     "#3B5443")
-    assert (palette.SUPPORTED, palette.TESTING, palette.REFUTED) == ("#3B5443", "#F2D27A",
+    assert (palette.SUPPORTED, palette.TESTING, palette.REFUTED) == ("#3B5443", "#F0C844",
                                                                      "#2E2622")
     assert (palette.RESOLVED, palette.ON_RESOLVED) == ("#83A27D", "#0E0909")
-    assert (palette.ISO_ACCENT, palette.ISO_LINE, palette.ISO_TEXT) == ("#F2D27A", "#D0F0BD",
+    assert (palette.ISO_ACCENT, palette.ISO_LINE, palette.ISO_TEXT) == ("#F0C844", "#D0F0BD",
                                                                         "#D0F0BD")
     assert (graph_style.SUPPORTS_LINE, graph_style.CONTRADICTS_LINE) == ("#3B5443", "#0E0909")
 
@@ -262,6 +262,12 @@ def test_the_icons_are_the_brand_mark():
     assert not (icons / "juli-anim.svg").exists()  # the S4 flower is in docs/design/archive
     assert (PROJECT / "docs" / "design" / "archive" / "juli-s4.svg").exists()
     assert (icons / "juli-small.svg").read_bytes() == (brand / "juli-mark-small.svg").read_bytes()
+    assert (icons / "juli-start-anim.html").read_bytes() == \
+        (brand / "juli-start-anim.html").read_bytes()
+    for path in [*brand.glob("juli-*"), *icons.glob("juli*.svg"), icons / "juli-start-anim.html"]:
+        text = path.read_text().upper()
+        assert "#F2D27A" not in text and "#E0B450" not in text, path  # honey gold since 12-09
+    assert palette.GOLD == "#F0C844" and palette.GOLD_DEEP == "#D9AC2A"
     for name in ("juli-mark-dark", "juli-mark-light", "juli-mark-alert", "juli-mark-small"):
         svg = (brand / f"{name}.svg").read_text()
         assert set(re.findall(r"#[0-9A-F]{6}", svg)) <= BRAND
@@ -270,7 +276,7 @@ def test_the_icons_are_the_brand_mark():
     dark = (brand / "juli-mark-dark.svg").read_text().splitlines()
     alert = (brand / "juli-mark-alert.svg").read_text().splitlines()
     changed = [(a, b) for a, b in zip(dark, alert) if a != b]
-    assert len(changed) == 1 and 'stroke="#F2D27A"' in changed[0][1]
+    assert len(changed) == 1 and 'stroke="#F0C844"' in changed[0][1]
 
 
 def test_the_small_mark_fits_its_view_box():

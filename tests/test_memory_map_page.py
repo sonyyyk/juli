@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest
 
 from map_helpers import build_demo, memory_rows
 
-PAGE = str(Path(__file__).resolve().parent.parent / "app" / "pages" / "memory.py")
+PAGE = str(Path(__file__).resolve().parent.parent / "app" / "views" / "memory.py")
 
 
 @pytest.fixture

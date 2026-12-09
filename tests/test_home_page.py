@@ -32,7 +32,7 @@ class FakeProvider:
 
 def home(provider=None) -> tuple[AppTest, FakeProvider]:
     provider = provider or FakeProvider()
-    app = AppTest.from_file(str(APP / "pages" / "home.py"), default_timeout=30)
+    app = AppTest.from_file(str(APP / "views" / "home.py"), default_timeout=30)
     app.session_state["juli_agent"] = AgentCore(provider=provider,
                                                 monitoring_provider=lambda: {"status": "success"})
     return app.run(), provider
@@ -206,5 +206,13 @@ def test_the_logo_turns_to_the_alert_mark():
 def test_the_favicon_is_the_small_mark():
     from app import streamlit_style as style
     assert style.FAVICON.name == "juli-small.svg"
-    for page in ("dashboard.py", "pages/memory.py"):
+    for page in ("dashboard.py", "views/memory.py"):
         assert "page_icon=str(style.FAVICON)" in (APP / page).read_text()
+
+
+def test_no_pages_folder_next_to_the_router():
+    """A ``pages/`` folder beside ``dashboard.py`` makes Streamlit serve its files directly
+    on a cold direct URL (/monitoring, /memory), bypassing st.navigation and the header."""
+    assert not (APP / "pages").exists()
+    assert {path.name for path in (APP / "views").glob("*.py")} >= {
+        "home.py", "monitoring.py", "memory.py"}

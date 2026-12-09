@@ -295,7 +295,7 @@ app/monitoring/          history reader, anomalies, temporal analysis, PSI, sign
 app/agent/, app/llm/     Agent Core, Context Builder, Ollama provider
 app/memory/              memory model: models, transitions, repository, rules, incident CLI, sanitizing
 app/memory/map/          Memory Map: read-only reader, graph, DOT, styles, UI-free views
-app/dashboard.py         Streamlit dashboard; app/pages/memory.py is the Memory Map page
+app/dashboard.py         Streamlit dashboard; app/views/memory.py is the Memory Map page
 app/palette.py           the colour palette; app/streamlit_style.py applies it to Streamlit
 app/desktop/             desktop app: dashboard server (no GUI) and the pywebview window
 assets/icons/            the icon and its start-page animation

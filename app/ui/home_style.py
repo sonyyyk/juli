@@ -36,23 +36,24 @@ CSS = f"""<style>
 .st-key-home-tabs [class*="st-key-tab-active"] button {{ background: {palette.SURFACE2} !important;
   color: {TEXT} !important; font-weight: 500; }}
 .st-key-home-tabs button strong {{ color: {GOLD}; font-weight: 600; margin-left: 4px; }}
-.home-watch {{ font-size: 13.5px; color: {rgba(TEXT, MUTED)}; display: flex; gap: 8px;
-  align-items: center; }}
-.home-dot {{ width: 8px; height: 8px; border-radius: 50%; background: {GOLD}; }}
+.home-watch {{ font-size: 15.5px; color: {rgba(TEXT, MUTED)}; display: flex; gap: 8px;
+  align-items: flex-start; line-height: 1.4; }}
+.home-dot {{ width: 8px; height: 8px; border-radius: 50%; background: {GOLD}; flex: 0 0 auto;
+  margin-top: 0.45em; }}
 .home-dot.off {{ background: transparent; border: 1.5px solid {TEXT}; }}
 .st-key-home-panel > div:has(.st-key-home-scroll),
 .st-key-home-panel > .st-key-home-scroll {{ flex: 1 1 auto !important; min-height: 0;
   overflow-y: auto; }}
 .st-key-home-scroll {{ padding-right: 4px; }}
 .st-key-home-scroll.chat {{ justify-content: flex-end; }}
-.home-note {{ font-size: 13.5px; color: {rgba(TEXT, MUTED)}; line-height: 1.45; }}
+.home-note {{ font-size: 15.5px; color: {rgba(TEXT, MUTED)}; line-height: 1.45; }}
 .st-key-home-hints button {{ width: 100%; text-align: left; justify-content: flex-start;
   background: transparent !important; border: 1px solid {rgba(TEXT, 0.14)} !important;
-  border-radius: 14px !important; color: {TEXT} !important; font-size: 14px; }}
+  border-radius: 14px !important; color: {TEXT} !important; font-size: 16px; }}
 .st-key-home-hints button:hover {{ border-color: {GOLD} !important; }}
 [data-testid="stChatMessageAvatarUser"], [data-testid="stChatMessageAvatarAssistant"] {{
   display: none; }}
-[data-testid="stChatMessage"] {{ background: transparent; padding: 4px 0; font-size: 15px;
+[data-testid="stChatMessage"] {{ background: transparent; padding: 4px 0; font-size: 17px;
   line-height: 1.5; }}
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
   background: {rgba(TEXT, BUBBLE_ALPHA)}; border-radius: 16px; padding: 10px 14px; margin-left: 40px;
@@ -65,7 +66,7 @@ CSS = f"""<style>
   color: {BG} !important; }}
 .st-key-home-panel [data-testid="stChatInputSubmitButton"]:disabled {{ opacity: .55; }}
 .st-key-home-tools {{ gap: 12px; align-items: center; }}
-.st-key-home-tools label, .st-key-home-tools button {{ font-size: 13px !important;
+.st-key-home-tools label, .st-key-home-tools button {{ font-size: 14.5px !important;
   color: {rgba(TEXT, MUTED)} !important; }}
 
 /* cases */
@@ -79,14 +80,14 @@ CSS = f"""<style>
   color: {TEXT} !important; }}
 .st-key-home-back button {{ background: transparent !important; border: none !important;
   color: {GOLD} !important; padding-left: 0; }}
-.home-case-title {{ font-family: Unbounded, sans-serif; font-size: 18px; font-weight: 600;
+.home-case-title {{ font-family: Unbounded, sans-serif; font-size: 20.5px; font-weight: 600;
   line-height: 1.3; color: {TEXT}; }}
-.home-badge {{ display: inline-block; font-size: 12.5px; padding: 2px 10px; border-radius: 999px;
+.home-badge {{ display: inline-block; font-size: 14px; padding: 2px 10px; border-radius: 999px;
   border: 1px solid {palette.SAGE}; color: {TEXT}; margin-top: 6px; }}
 .home-timeline {{ list-style: none; margin: 0 !important; padding: 0 !important; display: flex; flex-direction: column;
   gap: 10px; }}
-.home-timeline li {{ font-size: 14px; line-height: 1.45; color: {TEXT}; }}
-.home-timeline .what {{ font-size: 12px; color: {rgba(TEXT, MUTED)}; display: block; }}
+.home-timeline li {{ font-size: 16px; line-height: 1.45; color: {TEXT}; }}
+.home-timeline .what {{ font-size: 13.5px; color: {rgba(TEXT, MUTED)}; display: block; }}
 .home-timeline li.evidence {{ border-left: 3px solid {EVIDENCE_BAR}; padding-left: 10px; }}
 .home-timeline li.hypothesis {{ color: {TEXT}; }}
 </style>"""

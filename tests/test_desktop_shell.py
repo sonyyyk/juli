@@ -140,9 +140,10 @@ def test_the_window_icon_is_a_transparent_png_of_the_mark():
     image = Image.open(shell_webview.WINDOW_ICON_PATH)
     assert image.mode == "RGBA" and image.size == (256, 256)
     assert image.getpixel((0, 0))[3] == 0  # no background
-    left, top, right, bottom = image.getbbox()  # the mark, with a small margin, centred
-    assert min(left, top, 256 - right, 256 - bottom) >= 10
-    assert abs(left - (256 - right)) <= 2 and abs(top - (256 - bottom)) <= 4
+    left, top, right, bottom = image.getchannel("A").getbbox()  # the mark fills the square
+    assert max(right - left, bottom - top) >= 0.95 * 256      # a thin margin (1.5 %)
+    assert min(left, top, 256 - right, 256 - bottom) >= 1
+    assert abs(left - (256 - right)) <= 2 and abs(top - (256 - bottom)) <= 2  # centred
 
 
 @pytest.mark.parametrize("size", [16, 24, 32, 48, 64, 128, 256, 512])
@@ -160,6 +161,24 @@ def test_png_icons_come_from_the_small_mark_up_to_32_px(size, tmp_path):
     assert committed.mode == "RGBA" and committed.size == (size, size)
     assert committed.getpixel((0, 0))[3] == 0  # transparent
     assert Image.open(fresh).convert("RGBA").tobytes() == committed.tobytes()  # up to date
+
+
+def test_the_scalable_icon_is_the_mark_with_a_tight_square_view_box():
+    pytest.importorskip("PySide6")
+    import re
+    import sys
+    sys.path.insert(0, str(PROJECT / "deploy" / "desktop"))
+    import render_icons
+    icons = PROJECT / "assets" / "icons"
+    tight = (icons / "juli-icon.svg").read_text()
+    strip = lambda text: re.sub(r'viewBox="[^"]*"', "", text)
+    assert strip(tight) == strip((icons / "juli.svg").read_text())  # the design is untouched
+    x, y, width, height = map(float, re.search(r'viewBox="([^"]*)"', tight).group(1).split())
+    assert width == height
+    bounds = render_icons.drawn_bounds(icons / "juli.svg")
+    assert max(bounds.width(), bounds.height()) / width >= 0.96
+    assert x < bounds.left() and bounds.right() < x + width
+    assert y < bounds.top() and bounds.bottom() < y + height
 
 
 def test_missing_icon_is_not_passed(tmp_path):
@@ -236,7 +255,8 @@ def test_install_and_uninstall_touch_only_the_given_home(tmp_path):
     for size in (16, 24, 32, 48, 64, 128, 256, 512):
         assert (icons / f"{size}x{size}" / "apps" / "juli.png").read_bytes() == (
             PROJECT / "assets" / "icons" / "png" / f"juli-{size}.png").read_bytes()
-    assert (icons / "scalable" / "apps" / "juli.svg").exists()
+    assert (icons / "scalable" / "apps" / "juli.svg").read_bytes() == (
+        PROJECT / "assets" / "icons" / "juli-icon.svg").read_bytes()
     if shutil.which("desktop-file-validate"):
         assert subprocess.run(["desktop-file-validate", str(entry)]).returncode == 0
 

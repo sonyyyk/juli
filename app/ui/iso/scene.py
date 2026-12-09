@@ -238,18 +238,18 @@ def css() -> str:
 :host {{ display: block; }}
 .iso-root {{ color: {palette.ISO_TEXT}; font-family: 'IBM Plex Sans', sans-serif;
   padding-top: {HERO_TOP}px; }}
-.hero h1 {{ font-family: Unbounded, sans-serif; font-weight: 500; font-size: 46px;
+.hero h1 {{ font-family: Unbounded, sans-serif; font-weight: 500; font-size: 52px;
   line-height: 1.08; letter-spacing: -0.01em; margin: 0; color: {palette.ISO_TEXT}; }}
-.hero p {{ font-size: 17px; line-height: 1.5; color: {muted}; margin: 14px 0 0; max-width: 46ch; }}
+.hero p {{ font-size: 19.5px; line-height: 1.5; color: {muted}; margin: 14px 0 0; max-width: 46ch; }}
 .row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 4px;
   margin-top: 34px; }}
 .item {{ margin: 0; text-align: center; }}
 .obj {{ width: 100%; height: auto; display: block; overflow: visible; }}
 figcaption {{ margin-top: 2px; }}
-.name {{ display: block; font-size: 14px; color: {muted}; }}
-.value {{ display: block; font-family: Unbounded, sans-serif; font-weight: 500; font-size: 18px;
+.name {{ display: block; font-size: 16px; color: {muted}; }}
+.value {{ display: block; font-family: Unbounded, sans-serif; font-weight: 500; font-size: 20.5px;
   margin-top: 6px; color: {palette.ISO_TEXT}; }}
-.value.unknown {{ font-family: 'IBM Plex Sans', sans-serif; font-size: 15px; font-weight: 400; }}
+.value.unknown {{ font-family: 'IBM Plex Sans', sans-serif; font-size: 17px; font-weight: 400; }}
 
 .floor {{ stroke: {LINE}; stroke-opacity: .12; stroke-dasharray: 3 5; fill: none; }}
 .outline {{ stroke: {LINE}; stroke-opacity: .55; stroke-width: 1.2; fill: none;
@@ -266,7 +266,7 @@ figcaption {{ margin-top: 2px; }}
 
 .liquid {{ fill: {GOLD}; fill-opacity: .18; }}
 .surface {{ fill: {GOLD}; fill-opacity: .55; stroke: {GOLD}; stroke-width: 1.5; }}
-.tag {{ font-family: Unbounded, sans-serif; font-size: 15px; fill: {GOLD}; }}
+.tag {{ font-family: Unbounded, sans-serif; font-size: 17px; fill: {GOLD}; }}
 
 .route {{ fill: none; stroke: {LINE}; stroke-opacity: .6; stroke-width: 1.3; stroke-dasharray: 4 5; }}
 .dot {{ fill: {GOLD}; }}
@@ -280,18 +280,18 @@ figcaption {{ margin-top: 2px; }}
 
 
 .details {{ margin-top: 36px; display: grid; gap: 14px; }}
-.status {{ margin: 0; font-size: 14px; color: {muted}; display: flex; align-items: center;
+.status {{ margin: 0; font-size: 16px; color: {muted}; display: flex; align-items: center;
   gap: 10px; }}
 .status::before {{ content: ""; width: 8px; height: 8px; border-radius: 50%;
   border: 1.5px solid {LINE}; box-sizing: border-box; }}
 .status.live::before {{ background: {GOLD}; border-color: {GOLD}; }}
 .sparks {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 28px; }}
-.spark .name {{ font-size: 13px; }}
+.spark .name {{ font-size: 14.5px; }}
 .spark svg {{ width: 100%; height: 34px; display: block; margin: 6px 0 4px; }}
 .spark .base {{ stroke: {LINE}; stroke-opacity: .12; }}
 .spark .line {{ fill: none; stroke: {GOLD}; stroke-width: 1.4; vector-effect: non-scaling-stroke; }}
-.spark .value {{ font-size: 14px; margin: 0; }}
-.anomalies {{ margin: 0; padding: 0; list-style: none; font-size: 14px; color: {muted};
+.spark .value {{ font-size: 16px; margin: 0; }}
+.anomalies {{ margin: 0; padding: 0; list-style: none; font-size: 16px; color: {muted};
   display: grid; gap: 4px; }}
 
 /* reduced motion (CSS query or JULI_REDUCE_MOTION): the JS timer does not run; transitions off */

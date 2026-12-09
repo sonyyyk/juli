@@ -8,7 +8,7 @@ deleted). Brand and palette: `docs/brand_report.md`.
 - **Header (all three pages)** `app/ui/frame.py`: the J mark + «JULI», the links Головна ·
   Моніторинг · Пам'ять, a small gear on the right for Налаштування («з'являться згодом»).
   The mark turns into the alert mark while an anomaly is active.
-- **Left panel** (`min(32%, 410px)`, `app/pages/home.py`, `app/ui/home_style.py`), switch
+- **Left panel** (`min(32%, 410px)`, `app/views/home.py`, `app/ui/home_style.py`), switch
   «Розмова | Справи N» (N = open + investigating cases, gold):
   - Розмова: the ordinary JULI chat (Agent Core, never writes to memory), the status line
     «Стежу за системою · N с тому», three hint questions, a round gold send button.

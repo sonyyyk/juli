@@ -1,4 +1,4 @@
-"""The JULI palette (brand, 09.12.2026: "barely warm black" + gold) — the one place for colours.
+"""The JULI palette (brand, 09.12.2026: "barely warm black" + honey gold) — the one place for colours.
 
 Used by the Streamlit theme (``.streamlit/config.toml`` mirrors these values,
 a test keeps them equal), the memory graph (board and export), the monitoring page
@@ -12,7 +12,7 @@ shapes). Pairs that do not pass, and what takes the role instead:
   dividers; edges of fields and tables are ``SAGE`` (6.1-7.0:1).
 * ``GREEN_DEEP`` on the dark backgrounds is 2.39:1: only a fill under light text
   (``TEXT`` 6.66:1) or a line / text on the light paper.
-* ``SAGE`` and ``GOLD_DEEP`` on the light paper are 2.27 / 1.56:1: never text or
+* ``SAGE`` and ``GOLD_DEEP`` on the light paper are 2.83 / 2.12:1: never text or
   lines there. There is no red: "refuted" is a dark plate, always with its mark ✗.
 """
 
@@ -25,16 +25,16 @@ GREEN_DEEP = "#3B5443"   # "supported" plate; green ink on the paper
 SAGE = "#83A27D"         # edges of fields and tables; "resolved"
 GREEN_LIGHT = "#CBEFB6"  # light fills on the paper (graph nodes)
 TEXT = "#D0F0BD"         # text on the dark backgrounds; the light paper
-GOLD = "#F2D27A"         # the one accent: links, active item, primary, "testing", the dot
-GOLD_DEEP = "#E0B450"    # the dot of the light mark (docs/design/brand/juli-mark-light.svg)
+GOLD = "#F0C844"         # honey (12-09); the one accent: links, active item, primary, "testing", the dot
+GOLD_DEEP = "#D9AC2A"    # the dot of the light mark (docs/design/brand/juli-mark-light.svg)
 BRAND = (BG, SURFACE, SURFACE2, BORDER, GREEN_DEEP, SAGE, GREEN_LIGHT, TEXT, GOLD, GOLD_DEEP)
 PAPER = "#FFFFFF"        # background of exported figures (print), not a UI colour
 
 # --- the light paper: the Memory Map board, charts, exported figures ------------------------------
 SIDEBAR, SIDEBAR_TEXT = SURFACE, TEXT          # 14.99:1
-ACTIVE, ACTIVE_TEXT = SURFACE2, GOLD           # active menu item, 11.71:1
+ACTIVE, ACTIVE_TEXT = SURFACE2, GOLD           # active menu item, 10.70:1
 SIDEBAR_FIELD = SURFACE2                       # TEXT 13.84:1
-SIDEBAR_CONTROL = GOLD                         # selected radio / checkbox, 12.67:1
+SIDEBAR_CONTROL = GOLD                         # selected radio / checkbox, 11.58:1
 PAGE = TEXT              # the light paper under the graph
 SOFT = GREEN_LIGHT       # light fills, grid lines
 SECONDARY = SAGE         # decorative only on the paper (2.27:1)
@@ -99,7 +99,7 @@ CANVAS = BG                     # the central area
 CANVAS_GLOW = (TEXT, 0.04)      # a soft radial lightening: a brand colour with transparency
 NAV = SURFACE                   # the narrow navigation (76 px)
 JULI_COLUMN = SURFACE2          # the JULI chat column (420 px)
-LIVE = GOLD                     # accent, links, "live" indicators: 13.45 on the canvas
+LIVE = GOLD                     # accent, links, "live" indicators: 12.29 on the canvas
 MUTED_OPACITY = {"canvas": 0.72, "juli": 0.62, "nav": 0.62}  # all >= 6.0:1
 FIELD = SURFACE                 # input fields (TEXT 14.99)
 FIELD_BORDER = SAGE             # field edges: 7.00 on the canvas, 6.09 on the JULI column

@@ -27,7 +27,7 @@ def save_snapshot(cpu: float, memory: float, disk: float) -> None:
 
 
 def page() -> AppTest:
-    return AppTest.from_file(str(APP / "pages" / "monitoring.py"), default_timeout=30).run()
+    return AppTest.from_file(str(APP / "views" / "monitoring.py"), default_timeout=30).run()
 
 
 def test_without_snapshots_the_page_shows_the_scene_with_no_data():
@@ -55,6 +55,6 @@ def test_a_fresh_snapshot_reaches_the_scene():
 
 def test_the_router_opens_the_monitoring_page():
     app = AppTest.from_file(str(APP / "dashboard.py"), default_timeout=30).run()
-    app.switch_page("pages/monitoring.py").run()
+    app.switch_page("views/monitoring.py").run()
     assert not app.exception
     assert component_elements(app)

@@ -22,9 +22,9 @@ CONTENT_TOP = HEADER_HEIGHT + 24   # the main block's top padding under the head
 
 # (key, title, page file, url path)
 NAV_ITEMS = (
-    ("home", "Головна", "pages/home.py", ""),
-    ("monitoring", "Моніторинг", "pages/monitoring.py", "monitoring"),
-    ("memory", "Пам'ять", "pages/memory.py", "memory"),
+    ("home", "Головна", "views/home.py", ""),
+    ("monitoring", "Моніторинг", "views/monitoring.py", "monitoring"),
+    ("memory", "Пам'ять", "views/memory.py", "memory"),
 )
 SETTINGS = "Налаштування"
 NOT_READY = "з'являться згодом"
@@ -72,11 +72,11 @@ hr {{ border-color: {rgba(palette.SAGE, 0.6)} !important; }}
 .st-key-juli-nav [data-testid="stElementContainer"] {{ width: auto !important; }}
 .juli-brand {{ display: flex; align-items: center; gap: 12px; }}
 .juli-brand img.juli-logo {{ width: {LOGO_WIDTH}px; height: auto; display: block; }}
-.juli-brand .juli-word {{ font-family: Unbounded, sans-serif; font-weight: 600; font-size: 19px;
+.juli-brand .juli-word {{ font-family: Unbounded, sans-serif; font-weight: 600; font-size: 21.5px;
   letter-spacing: .04em; color: {TEXT}; }}
 .st-key-juli-nav [data-testid="stPageLink"] a {{ background: transparent !important;
   padding: 6px 2px; border-radius: 0; border-bottom: 2px solid transparent; }}
-.st-key-juli-nav [data-testid="stPageLink"] a * {{ font-size: 15px !important;
+.st-key-juli-nav [data-testid="stPageLink"] a * {{ font-size: 17px !important;
   color: {rgba(TEXT, MUTED["nav"])} !important; }}
 .st-key-juli-nav [class*="st-key-nav-active"] a {{ border-bottom-color: {LIVE}; }}
 .st-key-juli-nav [class*="st-key-nav-active"] a * {{ color: {LIVE} !important;

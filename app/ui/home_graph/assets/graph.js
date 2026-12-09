@@ -160,6 +160,7 @@ function applyState(graph, data) {
     setText(node.querySelector(".hg-mk"), card.mark || "");
     setText(node.querySelector(".hg-count"), card.count || "");
     setText(node.querySelector(".hg-text"), card.statement || "");
+    setAttr(node, "title", card.statement || "");  // the whole text, if a very long one is cut
     setText(node.querySelector(".hg-cap"), card.caption || "");
     node.setAttribute("aria-label", (card.statement || "") + ". " + (card.caption || ""));
     const kind = card.branch + (card.dimmed ? " dim" : "");

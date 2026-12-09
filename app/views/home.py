@@ -244,7 +244,7 @@ def memory_graph() -> None:
         show_panel("case", picked.open_case)
         st.rerun(scope="app")
     if getattr(picked, "go", None) == "monitoring":
-        st.switch_page("pages/monitoring.py")
+        st.switch_page("views/monitoring.py")
 
 
 def page() -> None:

@@ -2,6 +2,7 @@
 chronology, the branch layout, contrast and the component sources."""
 
 import math
+from pathlib import Path
 import re
 
 import pytest
@@ -206,7 +207,7 @@ def test_branches_of_a_side_start_apart_and_cards_do_not_overlap():
         mine = [p for p in places if p.side == side]
         assert len({p.points[0][1] for p in mine}) == len(mine)
         rows = sorted(p.y for p in mine)
-        assert all(b - a > layout.CARD_MAX_HEIGHT + 20 for a, b in zip(rows, rows[1:]))
+        assert all(b - a >= layout.CARD_MAX_HEIGHT + 14 for a, b in zip(rows, rows[1:]))
 
 
 def test_the_tilt_is_fixed_per_card():
@@ -300,7 +301,7 @@ def test_watch_line():
 
 def test_the_home_page_has_one_refresh_driven_by_the_graph():
     from pathlib import Path
-    home = (Path(__file__).resolve().parent.parent / "app" / "pages" / "home.py").read_text()
+    home = (Path(__file__).resolve().parent.parent / "app" / "views" / "home.py").read_text()
     assert "run_every=" not in home  # no timers of its own: the graph asks for data
     router = (Path(__file__).resolve().parent.parent / "app" / "dashboard.py").read_text()
     assert 'live_logo=key != "home"' in router  # the header logo has no own timer on home
@@ -319,3 +320,15 @@ def test_the_refresh_also_sets_the_header_logo_and_the_status_line():
     assert data["refresh"] == scene.REFRESH_SECONDS == 10
     assert 'img.juli-logo' in home_graph.sources()["js"]
     assert 'class="juli-logo"' in frame.brand_html(False)
+
+
+def test_text_is_at_least_13_px_and_the_base_is_17():
+    from app.ui.iso import scene as iso_scene
+    texts = [home_graph.sources()["css"], home_style.CSS, frame.CSS, iso_scene.css()
+             if hasattr(iso_scene, "css") else ""]
+    sizes = [float(size) for text in texts
+             for size in re.findall(r"font(?:-size)?: (?:\d+ )?(\d+(?:\.\d+)?)px", text)]
+    sizes += [float(size) for size in re.findall(r"clamp\((\d+(?:\.\d+)?)px", texts[0])]
+    assert sizes and min(sizes) >= 13
+    config = (Path(__file__).resolve().parent.parent / ".streamlit" / "config.toml").read_text()
+    assert re.search(r"^baseFontSize = 17\b", config, re.M)

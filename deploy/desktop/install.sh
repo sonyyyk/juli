@@ -20,7 +20,7 @@ for size in 16 24 32 48 64 128 256 512; do
   [ -f "$png" ] || { echo "error: $png is missing (run deploy/desktop/render_icons.py)" >&2; exit 1; }
   install -D -m 644 "$png" "$icons/${size}x${size}/apps/juli.png"
 done
-install -D -m 644 "$project/assets/icons/juli.svg" "$icons/scalable/apps/juli.svg"
+install -D -m 644 "$project/assets/icons/juli-icon.svg" "$icons/scalable/apps/juli.svg"  # tight viewBox
 if command -v gtk-update-icon-cache >/dev/null; then
   gtk-update-icon-cache -f -t -q "$icons" || true
 fi

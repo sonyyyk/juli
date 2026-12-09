@@ -43,14 +43,14 @@ the icon cache, and the menu entry uses `Icon=juli`. The window icon is `png/jul
 | decorative dividers | BORDER `#2E2622` | decorative only |
 | TEXT (CREAM) | TEXT `#D0F0BD` | 15.90 on BG |
 | muted text (.62–.86) | TEXT .62–.72 | ≥ 6.02 |
-| LIVE, primary, links, active item (LIME) | GOLD `#F2D27A` | 13.45 |
-| text on primary (BROWN) | BG on GOLD | 13.45 |
+| LIVE, primary, links, active item (LIME) | GOLD `#F0C844` | 12.29 |
+| text on primary (BROWN) | BG on GOLD | 12.29 |
 | SUPPORTED ✓ (FOREST) | GREEN_DEEP fill, TEXT | 6.66 |
-| TESTING ? (LIME) | GOLD fill, BG | 13.45 |
+| TESTING ? (LIME) | GOLD fill, BG | 12.29 |
 | REFUTED ✗ (WINE) | BORDER fill, TEXT | 11.92 |
 | RESOLVED (STRAW) | SAGE fill, BG | 7.00 |
 | DEEP, monitoring (#070303) | BG `#0E0909` | — |
-| ISO_ACCENT (LIME) | GOLD | 13.45 |
+| ISO_ACCENT (LIME) | GOLD | 12.29 |
 | ISO_LINE / ISO_TEXT (CREAM) | TEXT | 15.90 |
 | HORIZON_STOPS | TEXT → GREEN_LIGHT → SAGE → GREEN_DEEP → SURFACE | — |
 | HORIZON_CORE (derived) | removed: no colours outside the brand | — |
@@ -86,3 +86,10 @@ dashboard, whose background is the same BG. `prefers-reduced-motion`: the finish
 once, no fade. If the page cannot take the URL, `load_url` opens it directly.
 
 Figures: `docs/figures/brand/` (start animation frames, Home, Monitoring, icon sizes).
+
+## Honey gold (2026-12-09, later)
+
+The gold became honey: GOLD `#F2D27A` → `#F0C844`, GOLD_DEEP `#E0B450` → `#D9AC2A`, in the
+palette, the Streamlit theme, every mark SVG (`docs/design/brand/` and the copies in
+`assets/icons/`) and the start animation. Contrast stays far above 4.5:1: BG on GOLD
+12.29:1 (was 13.45), GOLD on SURFACE2 10.70:1 (was 11.71), GOLD_DEEP on BG 9.31:1.

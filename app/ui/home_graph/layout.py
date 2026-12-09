@@ -1,6 +1,6 @@
 """Where the cards of the memory graph stand and how the branches reach them.
 
-All in the stage's own units (``STAGE`` = 960 x 600; the page scales the stage).
+All in the stage's own units (``STAGE`` = 960 x 760; the page scales the stage).
 The J mark sits in the centre; cards stand in two columns, up to three each. A branch
 leaves the mark's side horizontally (branches of one side start a little apart, like the
 parallel lines of the j), turns along a vertical "bus" in the free gap between the mark
@@ -12,18 +12,18 @@ from dataclasses import dataclass
 import math
 import zlib
 
-STAGE = (960, 600)
-CENTRE = (480, 300)
+STAGE = (960, 760)
+CENTRE = (480, 380)
 MARK_WIDTH = 170                         # px of the J mark (its viewBox is 256 x 236)
 MARK_HEIGHT = MARK_WIDTH * 236 / 256
-CARD_WIDTH = 240
-CARD_MAX_HEIGHT = 150                    # the card clamps its text to keep within this
-COLUMN_X = {"left": 40, "right": 680}    # left edge of each column
+CARD_WIDTH = 270
+CARD_MAX_HEIGHT = 236                    # the tallest card (6 lines of text) at 1400 px
+COLUMN_X = {"left": 30, "right": 660}    # left edge of each column
 START_X = {"left": 380, "right": 580}    # where branches leave the mark
 BUS_X = {"left": 330, "right": 630}
 RADIUS = 14
-ROWS = {1: (300,), 2: (190, 410), 3: (110, 300, 490)}
-STARTS = {1: (300,), 2: (288, 312), 3: (276, 300, 324)}
+ROWS = {1: (380,), 2: (255, 505), 3: (130, 380, 630)}
+STARTS = {1: (380,), 2: (368, 392), 3: (356, 380, 404)}
 ANGLES = (-4, -3, -2, 2, 3, 4)          # degrees: a slight tilt, fixed per card
 
 
