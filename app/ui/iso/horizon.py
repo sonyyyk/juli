@@ -14,7 +14,7 @@ from app.ui.iso.scene import HERO_TOP
 CENTRE_Y = -110         # px: the centre of the glow sits above the top edge
 RADIUS_Y = 410          # px: vertical radius (the prototype's 820 px high ellipse)
 RADIUS_X = "62%"        # of the main area's width
-CONTAINER_TOP = 40      # px: the main block's top padding (app/ui/frame.py)
+CONTAINER_TOP = 88      # px: the main block's top padding (frame.CONTENT_TOP, under the header)
 HEADLINE_Y = CONTAINER_TOP + HERO_TOP   # the top of the headline on the page
 NOISE = rgba(palette.TEXT, 0.03)       # 1 px dots, ~3 % opacity
 

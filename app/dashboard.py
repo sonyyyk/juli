@@ -17,6 +17,7 @@ PAGES = {
     for key, title, page, url in frame.NAV_ITEMS if page is not None
 }
 current = st.navigation(list(PAGES.values()), position="hidden")
-frame.apply(next(key for key, page in PAGES.items() if page == current))
+key = next(key for key, page in PAGES.items() if page == current)
+frame.apply(key, live_logo=key != "home")  # home: the graph's refresh also sets the logo
 style.apply()
 current.run()

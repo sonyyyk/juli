@@ -1,18 +1,12 @@
-"""UI-1a without a browser: the five live values, the sentence about the system, the
-bloom SVG and the network meter (spec v2, "living bloom")."""
+"""Without a browser: the live values, the sentence about the system, the home watch line,
+the alert rule and the network meter (the bloom SVG of UI-1a is gone with Home v3)."""
 
-from html import escape
-import math
-import re
 
 import pytest
 
-from app import palette
-from app.ui import bloom_svg as bloom
 from app.ui import headline as hl
 from app.ui import vitals as vt
 
-BRIEF = set(palette.BRAND)
 LATEST = "2026-12-08T10:00:00+00:00"
 
 
@@ -179,58 +173,3 @@ def test_ago_and_duration():
     assert hl.ago_text(0.4) == "щойно" and hl.ago_text(None) == "давно"
     assert hl.duration_text(119) == "119 секунд" and hl.duration_text(120) == "2 хвилини"
     assert hl.duration_text(3 * 3600) == "3 години"
-
-
-# --- bloom SVG ---------------------------------------------------------------------------------
-
-
-def vitals_with(**values):
-    base = dict.fromkeys(vt.CIRCLES, 50.0)
-    base.update(values)
-    return vt.Vitals(base, {name: "x" for name in vt.CIRCLES}, {}, "fresh", 1.0)
-
-
-def test_five_circles_a_core_and_labels():
-    svg = bloom.bloom_svg(vitals_with())
-    assert svg.count('class="petal"') == 5
-    assert svg.count("<circle") == 7  # five petals, the core and its dot
-    for label in vt.LABELS.values():
-        assert f">{escape(label)}</text>" in svg
-    assert 'role="img"' in svg and "<title>" in svg
-
-
-def test_unknown_value_is_a_dashed_outline():
-    svg = bloom.bloom_svg(vitals_with(network=None))
-    assert svg.count('class="petal nodata"') == 1 and 'stroke-dasharray="5 6"' in svg
-
-
-def test_only_palette_colours():
-    svg = bloom.bloom_svg(vitals_with(cpu=None))
-    assert set(re.findall(r"#[0-9A-F]{6}", svg)) <= BRIEF
-
-
-def test_a_change_animates_once_and_no_change_does_not():
-    before = bloom.geometry(vitals_with(cpu=10.0))
-    still = bloom.bloom_svg(vitals_with(cpu=10.0), previous=before, uid="b2")
-    assert "@keyframes" not in still
-    moved = bloom.bloom_svg(vitals_with(cpu=90.0), previous=before, uid="b3")
-    assert moved.count("@keyframes") == 1 and "@keyframes b3-cpu" in moved
-    assert "infinite" not in moved and "prefers-reduced-motion" in moved
-
-
-@pytest.mark.parametrize("load", [0.0, 50.0, 100.0])
-def test_labels_stay_outside_every_circle_and_inside_the_picture(load):
-    vitals = vitals_with(**dict.fromkeys(vt.CIRCLES, load))
-    shapes = bloom.geometry(vitals)
-    for index, name in enumerate(vt.CIRCLES):
-        x, y, _ = bloom.label_anchor(index, shapes[name][0])
-        for other_index, other in enumerate(vt.CIRCLES):
-            cx, cy = bloom.centre(other_index)
-            if other_index == index:  # the own circle: the label starts outside it
-                assert math.dist((x, y), (cx, cy)) > shapes[other][0]
-        assert 0 < x < bloom.SIZE and 0 < y < bloom.SIZE
-
-
-def test_unknown_values_use_the_small_text():
-    svg = bloom.bloom_svg(vitals_with(memory=None))
-    assert svg.count('class="value unknown"') == 1 and svg.count('class="value"') == 4

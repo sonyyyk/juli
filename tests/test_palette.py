@@ -133,7 +133,6 @@ def test_testing_gold_is_never_text_on_light_backgrounds():
 def test_dark_window_roles():
     """Canvas BG, navigation SURFACE, JULI column SURFACE2, light text, GOLD accent."""
     assert palette.CANVAS_GLOW == ("#D0F0BD", 0.04)
-    assert set(palette.BLOOM.values()) <= BRAND
     for place, background in (("canvas", palette.CANVAS), ("juli", palette.JULI_COLUMN),
                               ("nav", palette.NAV)):
         assert palette.contrast(palette.TEXT, background) >= TEXT, place
@@ -239,12 +238,11 @@ def test_lines_on_the_paper_are_visible():
 
 def test_frame_css_uses_the_roles():
     css = frame.CSS
-    assert f"background: {palette.NAV}" in css and f"background: {palette.JULI_COLUMN}" in css
-    assert palette.rgba(*palette.CANVAS_GLOW) in css and f"), {palette.CANVAS}" in css
-    assert f"width: {frame.NAV_WIDTH}px" in css and f"width: {frame.JULI_WIDTH}px" in css
-    assert (frame.NAV_WIDTH, frame.JULI_WIDTH) == (76, 420)
+    assert f"background: {palette.BG}" in css and f"height: {frame.HEADER_HEIGHT}px" in css
+    assert f"border-bottom-color: {palette.LIVE}" in css  # the active page
     assert "font-family: Unbounded" in css and "'IBM Plex Sans'" in css
     assert "text-transform: uppercase" not in css
+    assert [title for _, title, _, _ in frame.NAV_ITEMS] == ["Головна", "Моніторинг", "Пам'ять"]
 
 
 def test_who_label_stays_readable_on_hypothesis_fills_and_llm_is_italic():

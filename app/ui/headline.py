@@ -63,6 +63,21 @@ def headline(result: dict | None) -> Headline:
     return Headline(status, found[0], subtitle, True)
 
 
+def watch_line(result: dict | None) -> tuple[str, bool]:
+    """The short status of the home chat panel: «Стежу за системою · 4 с тому» while the
+    data are fresh (True), else the reason there is nothing current (False)."""
+    result = result if isinstance(result, dict) else {}
+    freshness = result.get("freshness") or {}
+    age = freshness.get("latest_snapshot_age_seconds")
+    if freshness.get("state") != "fresh":
+        return headline(result).status, False
+    if not _number(age) or age < 1.5:
+        return "Стежу за системою · щойно", True
+    if age < 120:
+        return f"Стежу за системою · {int(round(age))} с тому", True
+    return f"Стежу за системою · {int(age // 60)} хв тому", True
+
+
 def active_anomaly(result: dict | None) -> bool:
     """True while monitoring has an active anomaly: the data are fresh and a metric is
     above its threshold now or a persistent anomaly lasts up to the newest snapshot

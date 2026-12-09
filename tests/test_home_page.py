@@ -1,5 +1,7 @@
-"""The home page (UI-1a) through ``streamlit.testing``: the living bloom and the ordinary
-JULI chat (General Chat, D6: it never writes to memory). No Ollama: a fake provider."""
+"""The home page (v3) through ``streamlit.testing``: the panel «Розмова | Справи N» with the
+ordinary JULI chat (General Chat, D6: it never writes to memory), the open cases, a case's
+chronology, opening a case, and the memory graph. No Ollama: a fake provider. Every test
+works on a temporary database (conftest)."""
 
 from pathlib import Path
 import sqlite3
@@ -9,6 +11,8 @@ from streamlit.testing.v1 import AppTest
 from app.agent.core import AgentCore
 from app.core.database import ensure_schema, get_db_path
 from app.llm.interface import LLMError, LLMResult
+
+from map_helpers import build_demo, memory_rows
 
 APP = Path(__file__).resolve().parent.parent / "app"
 MEMORY_TABLES = ("incidents", "observations", "hypotheses", "diagnostic_actions",
@@ -45,13 +49,28 @@ def html(app) -> str:
         element.value for element in app.markdown)
 
 
-def test_home_shows_the_sentence_and_the_bloom():
+def test_home_shows_the_chat_panel_and_the_graph():
     app, _ = home()
     assert not app.exception
     page = html(app)
-    assert 'class="juli-headline">Я ще нічого не бачу' in page  # empty temporary database
-    assert '<svg xmlns="http://www.w3.org/2000/svg"' in page and 'class="juli-bloom"' in page
-    assert "немає даних" in page  # no snapshots: unknown, never zero
+    assert "Ще немає даних моніторингу" in page  # empty temporary database: no snapshots
+    labels = [button.label for button in app.button]
+    assert "Розмова" in labels and "Справи **0**" in labels
+    assert [b.label for b in app.button if b.key.startswith("hint-")] == list(home_page_hints())
+    assert app.chat_input(key="juli_input") is not None
+
+
+def home_page_hints():
+    return ("Що зараз найбільше навантажує систему?", "Чи вистачає пам'яті?",
+            "Чому система могла сповільнитися?")
+
+
+def test_a_hint_asks_the_question():
+    app, provider = home()
+    app.button(key="hint-1").click().run()
+    assert not app.exception
+    assert app.session_state["juli_chat_messages"][0]["content"] == "Чи вистачає пам'яті?"
+    assert len(provider.calls) == 1
 
 
 def test_chat_answers_with_think_and_clears():
@@ -86,14 +105,89 @@ def test_the_ordinary_chat_never_writes_to_memory():
     assert memory_counts() == before
 
 
-def test_the_router_opens_home_with_the_navigation():
+def test_the_router_opens_home_with_the_header():
     app = AppTest.from_file(str(APP / "dashboard.py"), default_timeout=30).run()
     assert not app.exception
     page = html(app)
-    assert "juli-headline" in page and "juli-soon" in page  # the not-ready sections
     links = [element.proto.label for element in app.get("page_link")]
-    assert links == ["Головна", "Пам'ять", "Моніторинг"]
-    assert 'class="juli-logo"' in page  # the J mark in the navigation
+    assert links == ["Головна", "Моніторинг", "Пам'ять"]
+    assert 'class="juli-logo"' in page and 'class="juli-word">JULI' in page
+    assert 'class="juli-gear"' in page and "Налаштування" in page  # the gear stays
+
+
+# --- cases -------------------------------------------------------------------------------------
+
+def open_case(title="Disk is filling up", testing=False):
+    from app.memory.repository import MemoryRepository
+    repo = MemoryRepository()
+    incident = repo.open_incident(title, "Disk at 95 %", actor="user")
+    if testing:
+        repo.change_incident_status(incident.id, "investigating", actor="user")
+        hypothesis = repo.propose_hypothesis(incident.id, "Logs fill the disk", actor="user")
+        repo.change_hypothesis_status(hypothesis.id, "testing", actor="user",
+                                      reason="checking")
+    return incident
+
+
+def test_the_cases_panel_lists_open_cases_with_the_counter(monkeypatch):
+    ensure_schema()
+    build_demo(monkeypatch)                      # a resolved case: not listed
+    tested = open_case("Logs grow", testing=True)
+    plain = open_case("Fan is loud")
+    app, _ = home()
+    assert "Справи **2**" in [button.label for button in app.button]
+    app.button(key="tab-cases").click().run()
+    assert not app.exception
+    keys = [button.key for button in app.button]
+    assert f"case-testing-{tested.id}" in keys and f"case-plain-{plain.id}" in keys
+    assert "Закриті справи — на сторінці «Пам'ять»" in html(app)
+    assert "new_case" in keys
+
+
+def test_a_case_shows_its_chronology_without_a_chat_field(monkeypatch):
+    ensure_schema()
+    ids = build_demo(monkeypatch)
+    before = memory_rows()
+    app, _ = home()
+    app.session_state["home_panel"] = "case"
+    app.session_state["home_case"] = ids["incident"]
+    app.run()
+    assert not app.exception
+    page = html(app)
+    assert "← усі справи" in [button.label for button in app.button]
+    assert "доказ · list_top_processes:" in page and "підтримує гіпотезу" in page
+    assert "Розмова у справі з&#x27;явиться в наступному етапі" in page or \
+        "Розмова у справі з'явиться в наступному етапі" in page
+    assert not app.chat_input  # no field until the case chat exists (M5)
+    assert memory_rows() == before  # reading a case writes nothing
+
+
+def test_the_user_opens_a_new_case_from_the_form():
+    ensure_schema()
+    app, _ = home()
+    app.session_state["home_panel"] = "cases"
+    app.run()
+    app.button(key="new_case").click().run()
+    app.text_input[0].input("Система гальмує")
+    app.text_area[0].input("Вікна відкриваються повільно")
+    next(b for b in app.button if b.label == "Відкрити справу").click().run()
+    assert not app.exception
+    with sqlite3.connect(get_db_path()) as connection:
+        rows = connection.execute("SELECT id, title, status, opened_by FROM incidents").fetchall()
+    assert [row[1:] for row in rows] == [("Система гальмує", "open", "user")]
+    assert app.session_state["home_panel"] == "case"
+    assert app.session_state["home_case"] == rows[0][0]
+
+
+def test_an_empty_form_opens_nothing():
+    ensure_schema()
+    app, _ = home()
+    app.session_state["home_panel"] = "cases"
+    app.session_state["home_new_case"] = True
+    app.run()
+    next(b for b in app.button if b.label == "Відкрити справу").click().run()
+    assert memory_counts()["incidents"] == 0
+    assert "Потрібні і назва, і симптом." in html(app)
 
 
 def test_the_logo_turns_to_the_alert_mark():

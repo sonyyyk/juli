@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app and the Collector timer (updated 2026-12-08). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app, the Collector timer, the brand and Home v3 (updated 2026-12-09). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -71,7 +71,7 @@ Implemented:
 - Context Builder: compact monitoring context for the LLM with a character limit.
 - Agent Core with a local Ollama provider (`qwen3.5:4b` by default, explicit `think`, `num_ctx`, `temperature`, `seed`, token usage).
 - Streamlit dashboard with snapshot charts and a chat panel, and the **Memory Map** page `app/pages/memory.py` (decision D7, read-only `mode=ro`): incident list with search / filters, graph (Graphviz DOT rendered by Streamlit's built-in WebAssembly Graphviz), Replay over `memory_events` with the statuses of each moment, details, cross-incident hypothesis search. Graph code: `app/memory/map/` (`reader`, `graph`, `dot`, `style`); export `main.py memory graph <incident> --out .svg|.png|.dot` (needs the `dot` program for svg/png).
-- UI-1a "living bloom" (`docs/ui1a_report.md`): navigation strip, home page with one sentence about the system and a five-circle bloom refreshed every 10 s (`app/ui/`), ordinary JULI chat column (no memory writes), local OFL fonts in `app/static/fonts/`, pages `home` / `memory` / `monitoring` behind `app/dashboard.py` (router).
+- Home v3 (`docs/home_v3_report.md`, 2026-12-09; replaces the UI-1a bloom): a header on all pages (`app/ui/frame.py`: J mark, Головна · Моніторинг · Пам'ять, settings gear), a left panel «Розмова | Справи N» (ordinary JULI chat with no memory writes; open cases; «Відкрити нову справу» → `MemoryRepository.open_incident(opened_by="user")`; a read-only case chronology, no case chat until M5) and a memory graph component (`app/ui/home_graph/`, card logic in `app/memory/home_view.py`) with a strip of values from the shared cached monitoring reading `app/ui/live.py`. One 10 s refresh driven by the graph's JS, paused while hidden or minimized. Local OFL fonts in `app/static/fonts/`; pages `home` / `monitoring` / `memory` behind `app/dashboard.py` (router).
 - Dataset collection, sanitization, and validation utilities.
 - Dependencies pinned in `requirements.txt` / `requirements-dev.txt` / `requirements-desktop.txt` (pywebview 6.2.1 + PySide6 6.12.0); README.
 - UI palette (brand 2026-12-09, `docs/brand_report.md`): only the ten brand colours, defined once in `app/palette.py` (WCAG-checked roles, status badges with ✓ ? ✗); Streamlit theme `.streamlit/config.toml` mirrors it (tested). The brief-2 palette (`docs/ui_palette_report.md`) is superseded.
@@ -97,7 +97,7 @@ Not implemented:
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 853 passed, 47 subtests passed (38 test files, run on 2026-12-08 after UI-1a).
+Tests: `.venv/bin/python -m pytest -q` → 964 passed, 47 subtests passed (41 test files, run on 2026-12-09 after Home v3).
 
 Real database `data/juli.db` (2026-12-08): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 1 incident and 3 events.
 

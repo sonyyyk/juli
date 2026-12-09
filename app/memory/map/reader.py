@@ -12,8 +12,8 @@ from urllib.parse import quote
 
 from app.config import get_db_path
 from app.memory.models import (
-    DiagnosticAction, Evidence, Hypothesis, Incident, IncidentObservation, MemoryEvent,
-    MemoryRelation, StoredToolResult, parse_utc,
+    DiagnosticAction, Evidence, Hypothesis, Incident, IncidentObservation, Knowledge,
+    MemoryEvent, MemoryRelation, StoredToolResult, parse_utc,
 )
 
 MEMORY_SCHEMA_VERSION = 2
@@ -87,6 +87,17 @@ class HypothesisHit:
     incident_created_at: str
     supports: int
     contradicts: int
+
+
+@dataclass
+class HypothesisDecision:
+    """A hypothesis with its incident and the last change of its status (home graph)."""
+
+    hypothesis: Hypothesis
+    incident_title: str
+    incident_status: str
+    decided_by: str          # actor of the last status change (or of the creation)
+    decided_at: str
 
 
 LIVE_TOOL_LINKS = """
@@ -217,6 +228,41 @@ class MemoryReader:
         rows.sort(key=lambda item: (parse_utc(item["at"]), item["position"]))
         records.events = [MemoryEvent.from_row(item) for item in rows]
         return records
+
+    def hypothesis_decisions(self) -> list[HypothesisDecision]:
+        """Every hypothesis with who and when last set its status (home graph)."""
+        connection = connect_read_only(self.path)
+        try:
+            rows = connection.execute(
+                "SELECT h.*, i.title AS incident_title, i.status AS incident_status "
+                "FROM hypotheses h JOIN incidents i ON i.id = h.incident_id ORDER BY h.rowid"
+            ).fetchall()
+            events = {}
+            for event in connection.execute(
+                    "SELECT entity_id, actor, at FROM memory_events WHERE entity_type = "
+                    "'hypothesis' AND event IN ('created', 'status_changed', 'reopened') "
+                    "ORDER BY rowid"):
+                events[event["entity_id"]] = (event["actor"], event["at"])  # the last one wins
+        finally:
+            connection.close()
+        items = []
+        for row in rows:
+            data = {key: row[key] for key in row.keys()
+                    if key not in ("incident_title", "incident_status")}
+            hypothesis = Hypothesis.from_row(data)
+            actor, at = events.get(hypothesis.id, ("user", hypothesis.updated_at))
+            items.append(HypothesisDecision(hypothesis, row["incident_title"],
+                                            row["incident_status"], actor, at))
+        return items
+
+    def knowledge_items(self) -> list[Knowledge]:
+        """Long-term knowledge (empty until M6)."""
+        connection = connect_read_only(self.path)
+        try:
+            return [Knowledge.from_row(row) for row in connection.execute(
+                "SELECT * FROM knowledge ORDER BY rowid")]
+        finally:
+            connection.close()
 
     def resolve_incident_id(self, reference: str, min_prefix: int = 8) -> str:
         reference = (reference or "").strip()

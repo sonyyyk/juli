@@ -104,11 +104,6 @@ MUTED_OPACITY = {"canvas": 0.72, "juli": 0.62, "nav": 0.62}  # all >= 6.0:1
 FIELD = SURFACE                 # input fields (TEXT 14.99)
 FIELD_BORDER = SAGE             # field edges: 7.00 on the canvas, 6.09 on the JULI column
 USER_BUBBLE = (TEXT, 0.08)      # the user's message: a quiet plate in the JULI column
-BLOOM = {  # the five live circles: colour and the opacity range (low load -> high load)
-    "cpu": GOLD, "memory": SAGE, "disk": TEXT, "pressure": GREEN_LIGHT, "network": GREEN_DEEP,
-}
-BLOOM_OPACITY = (0.5, 0.8)
-BLOOM_CORE, BLOOM_CORE_DOT = SURFACE2, GOLD
 PAPER_FIELD = PAGE              # the light field under the Memory Map graph and the charts
 
 
