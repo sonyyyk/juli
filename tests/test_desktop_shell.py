@@ -35,9 +35,12 @@ class FakeWebview:
 
     def __init__(self):
         self.created, self.loaded, self.started = None, [], None
-        self.window = SimpleNamespace(events=SimpleNamespace(closed=Event()),
+        self.scripts = []
+        self.window = SimpleNamespace(events=SimpleNamespace(closed=Event(), minimized=Event(),
+                                                             restored=Event()),
                                       load_url=lambda url: self.loaded.append(("url", url)),
-                                      load_html=lambda html: self.loaded.append(("html", html)))
+                                      load_html=lambda html: self.loaded.append(("html", html)),
+                                      evaluate_js=self.scripts.append)
 
     def create_window(self, title, **kwargs):
         self.created = (title, kwargs)
@@ -62,6 +65,16 @@ class FakeServer:
 
     def stop(self):
         self.stops += 1
+
+
+def test_minimizing_the_window_tells_the_page():
+    webview = FakeWebview()
+    shell_webview.run(FakeServer(), webview_module=webview)
+    webview.window.events.minimized.fire()
+    webview.window.events.restored.fire()
+    assert webview.scripts == [
+        "window.dispatchEvent(new CustomEvent('juli-window', {detail: 'minimized'}))",
+        "window.dispatchEvent(new CustomEvent('juli-window', {detail: 'restored'}))"]
 
 
 def test_window_shows_the_start_page_then_the_dashboard_and_closing_stops_it():

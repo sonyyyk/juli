@@ -300,3 +300,15 @@ def test_reduce_motion_switch(monkeypatch):
                              now=NOW, reduce_motion=True)
     assert scene.state(shown)["reduce"] is True
     assert "prefers-reduced-motion: reduce" in scene.css() and ".still" in scene.css()
+
+
+# --- CPU: no 60 fps CSS animations, a low frame rate, pauses -------------------------------------
+
+def test_motion_runs_at_a_low_frame_rate_without_css_animations():
+    css = scene.css()
+    assert "@keyframes" not in css and not re.search(r"\banimation\s*:", css)
+    assert scene.state(values())["fps"] == scene.MOTION_FPS <= 4
+    js = component.sources()["js"]
+    for signal in ('"visibilitychange"', '"juli-window"', '"blur"', '"focus"'):
+        assert signal in js
+    assert "requestAnimationFrame" not in js       # one low-rate timer, not 60 fps frames

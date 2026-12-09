@@ -3,10 +3,12 @@
 // scene is set up once and later calls only move attributes. Texts are set with
 // textContent only. Nothing is loaded from the network.
 //
-// All motion (flicker, breathing, the liquid, the recall cube, the network dots and the
-// 0.8 s moves to new values) runs from ONE timer at a low frame rate (`data.fps`). CSS
+// All motion (flicker, breathing, the recall cube, the network dots and the 0.8 s moves to
+// new values) runs from ONE timer at a low frame rate (`data.fps`, 4 a second). CSS
 // animations would make the desktop window (Qt WebEngine) draw 60 frames a second, and
-// every frame there costs CPU; between two ticks nothing changes, so nothing is drawn.
+// every frame there costs CPU; attributes are written only when their text changes, so a
+// frame without a change is not drawn. Motion pauses while the window is hidden,
+// minimized or without focus (the data still update).
 // Phases come from the wall clock, so after a remount everything continues where it was.
 
 function reducedMotion(data) {
@@ -33,6 +35,11 @@ function readTranslate(el) {
 
 function translate(xy) {
   return "translate(" + xy[0].toFixed(1) + " " + xy[1].toFixed(1) + ")";
+}
+
+// Write an attribute only when its text changes: an unchanged frame is then not drawn at all.
+function setAttr(el, name, value) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
 function mix(a, b, k) {
@@ -65,23 +72,17 @@ function recallFrame(p) {
 
 const MOTION = {
   flicker(el, p) {
-    if (!el.classList.contains("lit")) {
-      if (el.style.fillOpacity) el.style.fillOpacity = "";
-      return;
-    }
-    el.style.fillOpacity = mix(0.35, 0.85, wave(p)).toFixed(2);
+    const value = el.classList.contains("lit") ? mix(0.35, 0.85, wave(p)).toFixed(2) : "";
+    if (el.style.fillOpacity !== value) el.style.fillOpacity = value;
   },
   breathe(el, p) {
-    el.setAttribute("transform", "translate(0 " + (-6 * wave(p)).toFixed(1) + ")");
-  },
-  level(el, p) {
-    el.setAttribute("opacity", mix(0.85, 1, wave(p)).toFixed(2));
+    setAttr(el, "transform", "translate(0 " + (-6 * wave(p)).toFixed(1) + ")");
   },
   recall(el, p) {
     const f = recallFrame(p);
     const k = f.k;
-    el.setAttribute("transform", "translate(" + (26 * k).toFixed(1) + " " + (-34 * k).toFixed(1) + ")");
-    el.setAttribute("opacity", f.opacity.toFixed(2));
+    setAttr(el, "transform", "translate(" + (26 * k).toFixed(1) + " " + (-34 * k).toFixed(1) + ")");
+    setAttr(el, "opacity", f.opacity.toFixed(2));
   },
 };
 
@@ -93,8 +94,10 @@ function mount(root) {
     tweenStart: 0,
     tweenMs: 800,
     flow: { dots: 0, speed: 0, target: 0, moving: false, phase: 0 },
-    fps: 8,
+    fps: 4,
     still: false,
+    minimized: false, // the desktop window says so (app/desktop/shell_webview.py)
+    blurred: typeof document.hasFocus === "function" ? !document.hasFocus() : false,
     timer: 0,
     last: 0,
   };
@@ -102,7 +105,14 @@ function mount(root) {
   scene.path = path;
   scene.pathLength = path ? path.getTotalLength() : 0;
   scene.dots = Array.from(root.querySelectorAll(".dot"));
+  // Pause while nobody looks: a hidden tab, a minimized window, a window without focus.
   document.addEventListener("visibilitychange", () => schedule(scene));
+  window.addEventListener("juli-window", (event) => {
+    scene.minimized = event.detail === "minimized";
+    schedule(scene);
+  });
+  window.addEventListener("blur", () => { scene.blurred = true; schedule(scene); });
+  window.addEventListener("focus", () => { scene.blurred = false; schedule(scene); });
   return scene;
 }
 
@@ -113,7 +123,7 @@ function byId(root, id) {
 function applyState(scene, data) {
   const root = scene.root;
   scene.still = reducedMotion(data);
-  scene.fps = Math.max(1, Math.min(30, Number(data.fps) || 8));
+  scene.fps = Math.max(1, Math.min(30, Number(data.fps) || 4));
   scene.tweenMs = Math.max(0, Number(data.duration || 0.8) * 1000);
   root.classList.toggle("still", scene.still);
 
@@ -185,12 +195,12 @@ function setTweens(scene, k) {
   for (const [el, attrs] of scene.tweens) {
     for (const [name, { from, to }] of Object.entries(attrs)) {
       if (name === "translate") {
-        el.setAttribute("transform", translate([mix(from[0], to[0], k), mix(from[1], to[1], k)]));
+        setAttr(el, "transform", translate([mix(from[0], to[0], k), mix(from[1], to[1], k)]));
       } else if (Array.isArray(to)) {
         const now = to.map((v, i) => (from.length === to.length ? mix(from[i], v, k) : v));
-        el.setAttribute(name, formatPoints(now));
+        setAttr(el, name, formatPoints(now));
       } else {
-        el.setAttribute(name, String(Math.round(mix(from, to, k) * 1000) / 1000));
+        setAttr(el, name, String(Math.round(mix(from, to, k) * 1000) / 1000));
       }
     }
   }
@@ -201,14 +211,14 @@ function placeDots(scene) {
   if (!path || !pathLength) return;
   dots.forEach((dot, i) => {
     if (i >= flow.dots) {
-      if (dot.getAttribute("opacity") !== "0") dot.setAttribute("opacity", "0");
+      setAttr(dot, "opacity", "0");
       return;
     }
     const along = (((flow.phase + (i * pathLength) / flow.dots) % pathLength) + pathLength) % pathLength;
     const p = path.getPointAtLength(along);
-    dot.setAttribute("cx", p.x.toFixed(1));
-    dot.setAttribute("cy", p.y.toFixed(1));
-    dot.setAttribute("opacity", flow.moving ? "0.95" : "0.5");
+    setAttr(dot, "cx", p.x.toFixed(1));
+    setAttr(dot, "cy", p.y.toFixed(1));
+    setAttr(dot, "opacity", flow.moving ? "0.95" : "0.5");
   });
 }
 
@@ -217,8 +227,7 @@ function drawStill(scene) {
   for (const el of scene.moving) {
     el.style.fillOpacity = "";
     if (el.dataset.motion === "breathe") el.removeAttribute("transform");
-    if (el.dataset.motion === "level") el.setAttribute("opacity", "1");
-    if (el.dataset.motion === "recall") el.setAttribute("opacity", "0");
+    if (el.dataset.motion === "recall") setAttr(el, "opacity", "0");
   }
   placeDots(scene);
 }
@@ -242,13 +251,17 @@ function frame(scene, now) {
   placeDots(scene);
 }
 
+function paused(scene) {
+  return document.hidden || scene.minimized || scene.blurred;
+}
+
 function schedule(scene) {
   clearTimeout(scene.timer);
   scene.timer = 0;
-  if (scene.still || document.hidden || !scene.root.isConnected) return;
+  if (scene.still || paused(scene) || !scene.root.isConnected) return;
   const tick = () => {
     if (!scene.root.isConnected) return; // the page was left: stop for good
-    if (document.hidden) return; // resumed by visibilitychange
+    if (paused(scene)) return; // resumed by visibilitychange / focus / "restored"
     frame(scene, performance.now());
     scene.timer = setTimeout(tick, 1000 / scene.fps);
   };

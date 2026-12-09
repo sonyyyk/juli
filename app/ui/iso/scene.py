@@ -24,9 +24,8 @@ SPARKS = (("cpu", "Процесор"), ("memory", "Пам'ять"), ("disk", "Д
 SERIES_KEY = {"cpu": "cpu_usage", "memory": "memory_usage", "disk": "disk_usage", "psi": "psi"}
 DURATION = 0.8          # seconds of a change
 BREATH_PERIOD, BREATH_SHIFT = 3.0, 0.15
-LEVEL_PERIOD = 4.0
 RECALL_PERIOD = 8.0
-MOTION_FPS = 8          # frames a second of all motion (measured: docs/monitoring_iso_report.md)
+MOTION_FPS = 4          # frames a second of all motion (measured: docs/monitoring_iso_report.md)
 HERO_TOP = 250          # px from the top of the component to the headline (below the glow)
 
 LINE, GOLD = palette.ISO_LINE, palette.ISO_ACCENT
@@ -92,7 +91,7 @@ def _disk() -> str:
     top = oy - height
     return (
         f'<ellipse class="floor" cx="{ox}" cy="{oy + 20}" rx="{rx + 40}" ry="{ry + 20}"/>'
-        f'<g class="level" data-motion="level" data-period="{LEVEL_PERIOD}" data-offset="0">'
+        f'<g class="level">'
         f'<rect id="disk-liquid" class="liquid" x="{ox - rx}" y="{oy}" width="{2 * rx}" height="0"/>'
         f'<ellipse id="disk-bottom" class="liquid" cx="{ox}" cy="{oy}" rx="{rx}" ry="{ry}" opacity="0"/>'
         f'<ellipse id="disk-surface" class="surface" cx="{ox}" cy="{oy}" rx="{rx}" ry="{ry}" opacity="0"/>'

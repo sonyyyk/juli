@@ -76,6 +76,29 @@ def set_desktop_identity(qt_gui=None) -> None:
     qt_gui.QGuiApplication.setDesktopFileName(APP_ID)
 
 
+# A minimized Qt window may keep the page "visible" (document.hidden stays false), so the
+# window tells the page itself; the monitoring scene pauses its motion on "minimized".
+WINDOW_EVENT_JS = ("window.dispatchEvent(new CustomEvent('juli-window', "
+                   "{{detail: '{state}'}}))")
+
+
+def tell_page_when_minimized(window) -> None:
+    events = getattr(window, "events", None)
+    for state in ("minimized", "restored"):
+        event = getattr(events, state, None)
+        if event is None:
+            continue
+        script = WINDOW_EVENT_JS.format(state=state)
+
+        def notify(script=script) -> None:
+            try:
+                window.evaluate_js(script)
+            except Exception:  # no page yet, or the window is closing: nothing to pause
+                pass
+
+        event += notify
+
+
 def run(server: DashboardServer, webview_module=None, icon: Path = ICON_PATH) -> None:
     """Show the window until it is closed; the dashboard stops with it."""
     if webview_module is None:
@@ -84,6 +107,7 @@ def run(server: DashboardServer, webview_module=None, icon: Path = ICON_PATH) ->
     window = webview_module.create_window(TITLE, html=LOADING_HTML, width=WINDOW_SIZE[0],
                                           height=WINDOW_SIZE[1], min_size=MIN_SIZE)
     window.events.closed += server.stop
+    tell_page_when_minimized(window)
 
     def boot() -> None:  # pywebview runs this in a background thread
         try:
