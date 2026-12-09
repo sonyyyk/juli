@@ -28,7 +28,7 @@ GRAPH_CSS = """<style>
   border-radius:18px 18px 0 0;padding:14px 18px 4px}
 </style>""" % (BOARD_FONT_CSS, palette.PAPER_FIELD, palette.PAPER_FIELD, palette.INK)
 
-st.set_page_config(page_title="JULI Memory", page_icon=str(style.ICON), layout="wide")
+st.set_page_config(page_title="JULI Memory", page_icon=str(style.FAVICON), layout="wide")
 style.apply()
 st.markdown(GRAPH_CSS, unsafe_allow_html=True)
 reader = MemoryReader()

@@ -11,7 +11,20 @@ Stage 1 of 2 (Home and the other pages get their own task later).
   copies equal).
 - `assets/icons/png/juli-{16…512}.png`: transparent, the mark fitted into the square with a 6 %
   margin and centred; made by `deploy/desktop/render_icons.py` (QtSvg from PySide6).
-  At 16 and 24 px the four lines merge: a simplified small mark is a separate design task.
+  16, 24 and 32 px come from the simplified small mark (see below), 48 px and larger from
+  the full mark.
+
+## Small mark (2026-12-09, follow-up)
+`docs/design/brand/juli-mark-small.svg` (copy `assets/icons/juli-small.svg`): three lines of
+stroke 15 instead of four of 9, dot r = 28. Its viewBox is `-6 16 256 240` (4 units taller than
+the other marks), an approved change so the outer arc (bottom y = 246 + 7.5) stays inside.
+Used for the 16–32 px PNGs, the favicon, and the navigation logo if it is ever narrower than
+40 px (it is 46 px now; there is no small alert mark, so the alert mark is used at any width).
+
+The logo fragment (refreshed every 10 s) was measured in the real app (Qt WebEngine, 50 ms
+samples over ~36 s, at least 3 refreshes, Home then Monitoring): the logo node was never
+replaced, its `src` never changed and its opacity never dropped below 1; the monitoring scene's
+root was never remounted, so its motion does not restart.
 
 ## Icon in the system
 `deploy/desktop/install.sh` copies the PNGs and the SVG into the user's hicolor theme

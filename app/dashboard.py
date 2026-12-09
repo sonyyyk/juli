@@ -9,7 +9,7 @@ import streamlit as st
 from app import streamlit_style as style
 from app.ui import frame
 
-st.set_page_config(page_title="JULI", page_icon=str(style.ICON), layout="wide",
+st.set_page_config(page_title="JULI", page_icon=str(style.FAVICON), layout="wide",
                    initial_sidebar_state="expanded")
 
 PAGES = {

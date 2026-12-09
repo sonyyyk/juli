@@ -103,3 +103,14 @@ def test_the_logo_turns_to_the_alert_mark():
     assert base64.b64decode(normal.split(",", 1)[1]) == frame.ICON.read_bytes()
     assert base64.b64decode(alert.split(",", 1)[1]) == frame.ALERT_ICON.read_bytes()
     assert normal != alert
+    assert frame.LOGO_WIDTH >= frame.SMALL_BELOW  # the navigation logo is the full mark
+    assert frame.logo_icon(False, 32) == frame.SMALL_ICON
+    assert frame.logo_icon(False, 40) == frame.ICON
+    assert frame.logo_icon(True, 32) == frame.ALERT_ICON  # no small alert mark
+
+
+def test_the_favicon_is_the_small_mark():
+    from app import streamlit_style as style
+    assert style.FAVICON.name == "juli-small.svg"
+    for page in ("dashboard.py", "pages/memory.py"):
+        assert "page_icon=str(style.FAVICON)" in (APP / page).read_text()

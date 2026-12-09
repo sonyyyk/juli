@@ -8,6 +8,7 @@ so an update of Streamlit has one place to fix. Colours come from
 """
 
 import base64
+from pathlib import Path
 
 import streamlit as st
 
@@ -28,6 +29,9 @@ SETTINGS = ("settings", "Налаштування")
 NOT_READY = "З'явиться згодом"
 ICON = PROJECT_ROOT / "assets" / "icons" / "juli.svg"  # the J mark (docs/design/brand)
 ALERT_ICON = PROJECT_ROOT / "assets" / "icons" / "juli-alert.svg"  # an active anomaly
+SMALL_ICON = PROJECT_ROOT / "assets" / "icons" / "juli-small.svg"  # the mark below 40 px
+LOGO_WIDTH = 46   # px of the navigation logo
+SMALL_BELOW = 40  # px: a narrower logo uses the simplified small mark
 ALERT_REFRESH = 10  # seconds, as the pages' live fragments
 
 TEXT, LIVE, INK = palette.TEXT, palette.LIVE, palette.INK
@@ -53,7 +57,7 @@ hr {{ border-color: {rgba(palette.SAGE, 0.6)} !important; }}
   position: fixed; left: 0; top: 0; bottom: 0; width: {NAV_WIDTH}px; z-index: 999990;
   background: {palette.NAV}; padding: 18px 0 20px; gap: 14px; align-items: center;
 }}
-.st-key-juli-nav img.juli-logo {{ width: 46px; height: auto; margin: 0 auto 10px; display: block; }}
+.st-key-juli-nav img.juli-logo {{ width: {LOGO_WIDTH}px; height: auto; margin: 0 auto 10px; display: block; }}
 .st-key-juli-nav [data-testid="stPageLink"] a {{
   flex-direction: column; gap: 4px; padding: 2px 0; background: transparent !important;
   width: {NAV_WIDTH}px; justify-content: center;
@@ -143,8 +147,16 @@ def _alert_now() -> bool:
         return False
 
 
-def logo_uri(alert: bool = False) -> str:
-    icon = ALERT_ICON if alert else ICON
+def logo_icon(alert: bool = False, width: int = LOGO_WIDTH) -> Path:
+    """The mark for the logo: the alert mark during an anomaly (there is no small alert
+    mark, so it is used at every width), else the small mark below ``SMALL_BELOW`` px."""
+    if alert:
+        return ALERT_ICON
+    return SMALL_ICON if width < SMALL_BELOW else ICON
+
+
+def logo_uri(alert: bool = False, width: int = LOGO_WIDTH) -> str:
+    icon = logo_icon(alert, width)
     try:
         return "data:image/svg+xml;base64," + base64.b64encode(icon.read_bytes()).decode()
     except OSError:

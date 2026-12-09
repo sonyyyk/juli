@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 16 256 240" role="img" aria-label="JULI">
+<title>JULI</title>
+<g fill="none" stroke-width="15" stroke-linecap="round">
+  <path d="M46 80 H116 A24 24 0 0 1 140 104 V170 A28 28 0 0 1 84 170" stroke="#83A27D"/>
+  <path d="M14 56 H116 A48 48 0 0 1 164 104 V170 A52 52 0 0 1 60 170" stroke="#CBEFB6"/>
+  <path d="M4 32 H116 A72 72 0 0 1 188 104 V170 A76 76 0 0 1 36 170" stroke="#D0F0BD"/>
+</g>
+<circle cx="218" cy="48" r="28" fill="#F2D27A"/>
+</svg>

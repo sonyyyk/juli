@@ -145,6 +145,23 @@ def test_the_window_icon_is_a_transparent_png_of_the_mark():
     assert abs(left - (256 - right)) <= 2 and abs(top - (256 - bottom)) <= 4
 
 
+@pytest.mark.parametrize("size", [16, 24, 32, 48, 64, 128, 256, 512])
+def test_png_icons_come_from_the_small_mark_up_to_32_px(size, tmp_path):
+    pytest.importorskip("PySide6")
+    import sys
+    from PIL import Image
+    sys.path.insert(0, str(PROJECT / "deploy" / "desktop"))
+    import render_icons
+    source = render_icons.source_for(size)
+    assert source.name == ("juli-small.svg" if size <= 32 else "juli.svg")
+    fresh = tmp_path / "fresh.png"
+    assert render_icons.render_image(source, size).save(str(fresh), "PNG")
+    committed = Image.open(PROJECT / "assets" / "icons" / "png" / f"juli-{size}.png")
+    assert committed.mode == "RGBA" and committed.size == (size, size)
+    assert committed.getpixel((0, 0))[3] == 0  # transparent
+    assert Image.open(fresh).convert("RGBA").tobytes() == committed.tobytes()  # up to date
+
+
 def test_missing_icon_is_not_passed(tmp_path):
     webview = FakeWebview()
     shell_webview.run(FakeServer(), webview_module=webview, icon=tmp_path / "none.svg")

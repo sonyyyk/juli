@@ -263,7 +263,8 @@ def test_the_icons_are_the_brand_mark():
     assert (icons / "juli-alert.svg").read_bytes() == (brand / "juli-mark-alert.svg").read_bytes()
     assert not (icons / "juli-anim.svg").exists()  # the S4 flower is in docs/design/archive
     assert (PROJECT / "docs" / "design" / "archive" / "juli-s4.svg").exists()
-    for name in ("juli-mark-dark", "juli-mark-light", "juli-mark-alert"):
+    assert (icons / "juli-small.svg").read_bytes() == (brand / "juli-mark-small.svg").read_bytes()
+    for name in ("juli-mark-dark", "juli-mark-light", "juli-mark-alert", "juli-mark-small"):
         svg = (brand / f"{name}.svg").read_text()
         assert set(re.findall(r"#[0-9A-F]{6}", svg)) <= BRAND
         assert "<rect" not in svg  # no background
@@ -272,3 +273,10 @@ def test_the_icons_are_the_brand_mark():
     alert = (brand / "juli-mark-alert.svg").read_text().splitlines()
     changed = [(a, b) for a, b in zip(dark, alert) if a != b]
     assert len(changed) == 1 and 'stroke="#F2D27A"' in changed[0][1]
+
+
+def test_the_small_mark_fits_its_view_box():
+    """viewBox -6 16 256 240: the outer arc (bottom y = 170 + 76, stroke 15) stays inside."""
+    svg = (PROJECT / "docs" / "design" / "brand" / "juli-mark-small.svg").read_text()
+    assert 'viewBox="-6 16 256 240"' in svg and 'stroke-width="15"' in svg
+    assert 170 + 76 + 15 / 2 <= 16 + 240

@@ -12,6 +12,7 @@ from app import palette
 from app.config import PROJECT_ROOT
 
 ICON = PROJECT_ROOT / "assets" / "icons" / "juli.svg"
+FAVICON = PROJECT_ROOT / "assets" / "icons" / "juli-small.svg"  # 16 px: the small mark
 
 # Streamlit Markdown badge colours, mapped to palette colours in config.toml
 # (badge = {colour}BackgroundColor fill with {colour}TextColor text).
