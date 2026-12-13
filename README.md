@@ -220,14 +220,11 @@ More commands:
 | `incident link refute <rel> --reason …` | withdraw a wrong link (the rules re-evaluate) |
 
 Statuses: `open → investigating → resolved | unresolved`, and `reopen` back to
-`investigating`. `open` stores the host context (hostname, OS, kernel,
-architecture, Python, JULI and schema versions).
+`investigating`. `open` stores the host context (OS, kernel, architecture,
+Python, JULI and schema versions; the host name is stored as `<host>`).
 
-Stored tool output is sanitized and limited to 64 KiB:
-
-- your home directory → `~`;
-- any other `/home/<name>` → `/home/<user>`;
-- your user name → `<user>`.
+Everything written to memory is sanitized (see [Data and privacy](#data-and-privacy)),
+and stored tool output is limited to 64 KiB.
 
 A tool `error` fails the check (exit code 1) and is not evidence.
 
@@ -311,6 +308,8 @@ an error that names the variable.
 | `JULI_RECENT_WINDOW_MINUTES` | `15` | Length of the "recent" monitoring window |
 | `JULI_MONITORING_CONTEXT_MAX_CHARS` | `4000` | Size limit of the monitoring context for the model |
 | `JULI_REDUCE_MOTION` | `false` | Show the dashboard without motion: `1/0`, `true/false`, `yes/no`, `on/off` |
+| `JULI_SNAPSHOT_RETENTION_DAYS` | `0` | `main.py maintenance` deletes snapshots older than this; `0` keeps all |
+| `JULI_BACKUP_KEEP` | `0` | Database backups to keep (also after a migration); `0` keeps all |
 | `JULI_OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama URL |
 | `JULI_OLLAMA_MODEL` | `qwen3.5:4b` | Ollama model |
 | `JULI_OLLAMA_TIMEOUT_SECONDS` | `120` | Request timeout |
@@ -394,12 +393,47 @@ The article describes the code at commit
 [`875b225`](https://github.com/sonyyyk/juli/commit/875b225) (2026-11-07). The
 code has changed since then; this README describes the current `main`.
 
-## Data
+## Data and privacy
 
-`data/*.db` and database backups are not tracked by git. Migrating an existing
-database first makes a backup: `<db>.backup-YYYYMMDD-v<old version>`.
-A database folder and files that JULI creates are private to you (folder 0700,
-files 0600); JULI never changes the modes of existing ones.
+**What and where.** Everything stays on this computer, in one SQLite database
+(`data/juli.db`, or `JULI_DB_PATH`): monitoring snapshots (CPU, memory and disk
+usage with a time) and JULI's memory (incidents, observations, hypotheses,
+checks, tool results, evidence, links and the journal). Migrating an existing
+database first makes a backup beside it: `<db>.backup-YYYYMMDD-v<old version>`.
+`data/*.db` and the backups are not tracked by git. Nothing is sent anywhere:
+the model runs in the local Ollama.
+
+**Who can read it.** Only you: a database folder and files that JULI creates
+get the modes 0700 and 0600, and JULI never changes the modes of existing ones
+(for an older `data/` folder run `chmod 700 data && chmod 600 data/juli.db*`).
+The dashboard listens on 127.0.0.1 only and sends no usage statistics.
+
+**What is not collected or is sanitized.**
+
+- Tools never read command lines, environment variables, executable paths,
+  process owners, working folders, open files or connections (tested for every
+  tool).
+- Every text and JSON field written to memory, tool output included, is
+  sanitized: your home directory → `~`, any other `/home/<name>` →
+  `/home/<user>`, your user name → `<user>`. The host name is stored as
+  `<host>`. Records written before this rule are not rewritten.
+
+**How long.** By default JULI keeps everything. `main.py maintenance` deletes
+monitoring snapshots older than `JULI_SNAPSHOT_RETENTION_DAYS` (except those
+memory refers to) and backups beyond the newest `JULI_BACKUP_KEEP`; it never
+deletes memory records. Both values are `0` (off) unless you set them; preview
+with `--dry-run`, which opens the database read-only:
+
+```bash
+JULI_SNAPSHOT_RETENTION_DAYS=30 JULI_BACKUP_KEEP=3 .venv/bin/python main.py maintenance --dry-run
+```
+
+`deploy/systemd/juli-maintenance.{service,timer}` can run it daily. They are
+not installed by default and keep everything as shipped (values `0`): turn the
+timer and values above `0` on only deliberately.
+
+**Not yet.** The database is not encrypted; encryption (SQLCipher) is planned.
+Until then it is as safe as your account and your disk.
 
 ## License
 
