@@ -41,6 +41,20 @@ def _temporary_database_only(tmp_path_factory):
         return path
 
     guard.setattr(database, "get_db_path", guarded_get_db_path)
+
+    from app.core import db_driver
+
+    original_connect = db_driver.connect
+
+    def guarded_connect(path, *args, **kwargs):
+        # Second line of defence: no driver connection (plain or encrypted, read-only
+        # or not) to the real database, whatever path a caller computed.
+        if Path(path).resolve() == REAL_DB_PATH:
+            pytest.fail(f"test tried to open the real database {REAL_DB_PATH} "
+                        "through app.core.db_driver", pytrace=True)
+        return original_connect(path, *args, **kwargs)
+
+    guard.setattr(db_driver, "connect", guarded_connect)
     try:
         yield default
     finally:
