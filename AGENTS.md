@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app, the Collector timer, the brand and Home v3 (updated 2026-12-09). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app, the Collector timer, the brand and Home v3 (updated 2026-12-13). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -70,8 +70,8 @@ Implemented:
 - Monitoring analysis service with data-quality issues, freshness (`fresh` / `stale` / `no_data`) and current / recent / historical sections.
 - Context Builder: compact monitoring context for the LLM with a character limit.
 - Agent Core with a local Ollama provider (`qwen3.5:4b` by default, explicit `think`, `num_ctx`, `temperature`, `seed`, token usage).
-- Streamlit dashboard with snapshot charts and a chat panel, and the **Memory Map** page `app/views/memory.py` (decision D7, read-only `mode=ro`): incident list with search / filters, graph (Graphviz DOT rendered by Streamlit's built-in WebAssembly Graphviz), Replay over `memory_events` with the statuses of each moment, details, cross-incident hypothesis search. Graph code: `app/memory/map/` (`reader`, `graph`, `dot`, `style`); export `main.py memory graph <incident> --out .svg|.png|.dot` (needs the `dot` program for svg/png).
-- Home v3 (`docs/home_v3_report.md`, 2026-12-09; replaces the UI-1a bloom): a header on all pages (`app/ui/frame.py`: J mark, Головна · Моніторинг · Пам'ять, settings gear), a left panel «Розмова | Справи N» (ordinary JULI chat with no memory writes; open cases; «Відкрити нову справу» → `MemoryRepository.open_incident(opened_by="user")`; a read-only case chronology, no case chat until M5) and a memory graph component (`app/ui/home_graph/`, card logic in `app/memory/home_view.py`) with a strip of values from the shared cached monitoring reading `app/ui/live.py`. One 10 s refresh driven by the graph's JS, paused while hidden or minimized. Local OFL fonts in `app/static/fonts/`; pages `app/views/home|monitoring|memory.py` behind `app/dashboard.py` (router; no `pages/` folder, so every direct URL gets the header). Base text 17 px.
+- Streamlit dashboard: `app/dashboard.py` is a router of three pages, Головна (`app/views/home.py`, Home v3 below), Моніторинг (`app/views/monitoring.py`: horizon and five live isometric components, `app/ui/iso/`) and Пам'ять, the **Memory Map** page `app/views/memory.py` (decision D7, read-only `mode=ro`): incident list with search / filters, graph (Graphviz DOT rendered by Streamlit's built-in WebAssembly Graphviz), Replay over `memory_events` with the statuses of each moment, details, cross-incident hypothesis search. Graph code: `app/memory/map/` (`reader`, `graph`, `dot`, `style`); export `main.py memory graph <incident> --out .svg|.png|.dot` (needs the `dot` program for svg/png).
+- Home v3 (`docs/home_v3_report.md`, 2026-12-09; replaces the UI-1a bloom): a header on all pages (`app/ui/frame.py`: J mark, Головна · Моніторинг · Пам'ять, settings gear), a left panel «Розмова | Інциденти N» (ordinary JULI chat with no memory writes; open incidents; «+ Відкрити новий інцидент» → `MemoryRepository.open_incident(opened_by="user")`; a read-only incident chronology, no incident chat until M5) and a memory graph component (`app/ui/home_graph/`, card logic in `app/memory/home_view.py`) with a strip of values from the shared cached monitoring reading `app/ui/live.py`. One 10 s refresh driven by the graph's JS, paused while hidden or minimized. Local OFL fonts in `app/static/fonts/`; pages `app/views/home|monitoring|memory.py` behind `app/dashboard.py` (router; no `pages/` folder, so every direct URL gets the header). Base text 17 px.
 - Dataset collection, sanitization, and validation utilities.
 - Dependencies pinned in `requirements.txt` / `requirements-dev.txt` / `requirements-desktop.txt` (pywebview 6.2.1 + PySide6 6.12.0); README.
 - UI palette (brand 2026-12-09, honey gold `#F0C844` / `#D9AC2A`, `docs/brand_report.md`, `docs/design_honey_report.md`): only the ten brand colours, defined once in `app/palette.py` (WCAG-checked roles, status badges with ✓ ? ✗); Streamlit theme `.streamlit/config.toml` mirrors it (tested). The brief-2 palette (`docs/ui_palette_report.md`) is superseded.
@@ -92,14 +92,14 @@ Partially implemented:
 Not implemented:
 
 - Incident Management (Significance Evaluation → Incident).
-- Memory steps M5–M7 (not started): Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has low-level methods for them (`create_knowledge`, `list_recommendable_knowledge`, …); chat does not write to memory.
+- Memory steps M5–M7 (not started; M5 Incident Chat is the next step): Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has low-level methods for them (`create_knowledge`, `list_recommendable_knowledge`, …); chat does not write to memory.
 - Outcome, Evaluation, and Knowledge Extraction.
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 964 passed, 47 subtests passed (41 test files, run on 2026-12-09 after Home v3).
+Tests: `.venv/bin/python -m pytest -q` → 974 passed, 47 subtests passed (42 test files, run on 2026-12-13).
 
-Real database `data/juli.db` (2026-12-08): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 1 incident and 3 events.
+Real database `data/juli.db` (2026-12-13, read with `mode=ro`): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 4 incidents and 44 events.
 
 ## Development rules
 
