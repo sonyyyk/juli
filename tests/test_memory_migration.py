@@ -120,7 +120,7 @@ def test_failed_backup_leaves_database_unmigrated(db_path, monkeypatch):
 def test_unverified_backup_leaves_database_unmigrated(db_path, monkeypatch):
     version_one_database(db_path)
 
-    def reject(path, version):
+    def reject(path, version, **kwargs):
         raise RuntimeError("backup verification failed")
 
     monkeypatch.setattr(database, "_verify_backup", reject)
@@ -141,7 +141,8 @@ def test_backup_verification_rejects_wrong_version_and_damaged_files(tmp_path):
 
     damaged = tmp_path / "damaged.db"
     damaged.write_bytes(b"not a database at all" * 100)
-    with pytest.raises(sqlite3.DatabaseError):
+    # Without the SQLite header the driver refuses it before SQLite reads it.
+    with pytest.raises((sqlite3.DatabaseError, RuntimeError)):
         database._verify_backup(damaged, 1)
 
 

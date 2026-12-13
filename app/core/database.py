@@ -322,14 +322,10 @@ def backup_database(connection: sqlite3.Connection, version: int) -> Path:
     stamp = datetime.now(timezone.utc)
     target = _free_backup_path(source, stamp, version)
     try:
-        create_private_file(target)  # mode 0600; never reuses an existing file
-        destination = sqlite3.connect(target)
-        try:
-            connection.backup(destination)
-        finally:
-            destination.close()
-        _verify_backup(target, version)
-    except (OSError, sqlite3.Error, RuntimeError) as exc:
+        encrypted = get_db_encryption()
+        key = db_driver.load_required_key(source) if encrypted else None
+        copy_database(connection, target, key=key, encrypted=encrypted)
+    except (OSError, RuntimeError, *db_driver.ERRORS) as exc:
         raise RuntimeError(
             f"Could not back up the database to {target}: {exc}; migration not applied."
         ) from exc
@@ -340,18 +336,69 @@ def backup_database(connection: sqlite3.Connection, version: int) -> Path:
     return target
 
 
-def _verify_backup(path: Path, version: int) -> None:
-    """Raise ``RuntimeError`` unless ``path`` is an intact copy at ``version``."""
-    copy = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+def copy_database(connection, target: Path, *, key: str | None, encrypted: bool) -> None:
+    """Copy the open database into the new file ``target`` (mode 0600) and verify it.
+
+    An encrypted database is copied encrypted with the same key (SQLite's backup API
+    through SQLCipher). The row counts and the copy come from one read transaction,
+    so a concurrent writer cannot make them disagree. Raises on any failure.
+    """
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    create_private_file(target)  # never reuses an existing file
+    destination = db_driver.connect(target, key=key, encrypted=encrypted)
+    previous = connection.isolation_level
+    connection.isolation_level = None
+    try:
+        connection.execute("BEGIN")
+        try:
+            counts = table_counts(connection)
+            connection.backup(destination)
+        finally:
+            connection.execute("COMMIT")
+    finally:
+        connection.isolation_level = previous
+        destination.close()
+    _verify_backup(target, version, expected_counts=counts, key=key, encrypted=encrypted)
+
+
+def table_counts(connection) -> dict[str, int]:
+    """Rows of every table (SQLite's own ``sqlite_*`` tables aside), by table name."""
+    names = [row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
+        "ORDER BY name")]
+    return {name: connection.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]
+            for name in names}
+
+
+def verify_database_file(path: Path, version: int, *, expected_counts: dict[str, int] | None,
+                         key: str | None = None, encrypted: bool | None = None) -> None:
+    """Raise ``RuntimeError`` unless ``path`` opens (read-only, with ``key`` when encrypted)
+    at ``version``, passes ``integrity_check`` and, when given, has exactly
+    ``expected_counts`` rows in every table."""
+    copy = db_driver.connect(path, read_only=True, key=key, encrypted=encrypted)
     try:
         copied_version = copy.execute("PRAGMA user_version").fetchone()[0]
-        check = copy.execute("PRAGMA quick_check").fetchone()[0]
+        check = copy.execute("PRAGMA integrity_check").fetchone()[0]
+        counts = table_counts(copy) if expected_counts is not None else None
     finally:
         copy.close()
     if copied_version != version or check != "ok":
         raise RuntimeError(
-            f"backup verification failed (version {copied_version}, quick_check {check!r})"
-        )
+            f"verification failed (version {copied_version}, integrity_check {check!r})")
+    if counts is not None and counts != expected_counts:
+        differing = sorted(name for name in set(counts) | set(expected_counts)
+                           if counts.get(name) != expected_counts.get(name))
+        raise RuntimeError(f"verification failed (row counts differ in {', '.join(differing)})")
+
+
+def _verify_backup(path: Path, version: int, *, expected_counts: dict[str, int] | None = None,
+                   key: str | None = None, encrypted: bool | None = None) -> None:
+    """Raise ``RuntimeError`` unless ``path`` is an intact backup copy at ``version``."""
+    try:
+        verify_database_file(path, version, expected_counts=expected_counts, key=key,
+                             encrypted=encrypted)
+    except RuntimeError as exc:
+        raise RuntimeError(f"backup {exc}") from None
 
 
 def _free_backup_path(source: Path, stamp: datetime, version: int) -> Path:
