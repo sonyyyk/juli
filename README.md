@@ -332,7 +332,7 @@ JULI_DB_PATH=/tmp/juli-test.db .venv/bin/python main.py collect --interval 5
 ```
 
 Run from the repository root. Tests use temporary databases and never modify
-`data/juli.db`. State on 2026-12-13: 1043 tests pass (plus 47 subtests); the SQLCipher tests are skipped without `sqlcipher3`.
+`data/juli.db`. State on 2026-12-13: 1307 tests pass (plus 47 subtests); the SQLCipher tests are skipped without `sqlcipher3`.
 
 ## Project layout
 
@@ -460,6 +460,12 @@ running in your session.
 - *Lost keyring* (new account, reinstall, moved database): `main.py db
   restore-key` asks for the recovery key without echo, checks that it opens the
   database and stores it. **Without the key the data cannot be recovered.**
+- *Exposed recovery key:* `main.py db rekey` (stop the Collector first;
+  `--dry-run` only checks) makes a verified copy under the old key, changes the key
+  in place (`PRAGMA rekey`), checks the data under the new key and that the old key
+  no longer opens the file, stores the new key and shows the new recovery key once.
+  If the keyring does not take the new key, the database goes back to the old one.
+  Copies still encrypted with the old key are listed and left unchanged.
 - *Turn off:* `main.py db decrypt`, then `JULI_DB_ENCRYPTION=off`. The key stays
   in the keyring.
 - *Copies:* a migration backup of an encrypted database is encrypted with the same

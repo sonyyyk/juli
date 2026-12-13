@@ -185,6 +185,100 @@ def decrypt_database(*, dry_run: bool = False, path: Path | None = None) -> Conv
     return ConversionResult(path, kept, backup, counts, version, dry_run=False)
 
 
+@dataclass
+class RekeyResult:
+    database: Path
+    backup: Path | None  # verified copy, still under the old key
+    counts: dict[str, int]
+    version: int
+    dry_run: bool
+    old_key_copies: list[Path]  # encrypted files that the old key still opens
+    key: str | None = field(default=None, repr=False)  # the new key; shown once
+
+
+def rekey_database(*, dry_run: bool = False, path: Path | None = None,
+                   new_key: str | None = None) -> RekeyResult:
+    """Change the key of the encrypted database in place (``PRAGMA rekey``).
+
+    Order: verified copy under the old key -> rekey -> check by content with the new
+    key, and that the old key no longer opens the file -> store the new key in the
+    keyring and read it back. If the keyring does not take it, the database goes
+    back to the old key, so the keyring entry still opens it. Copies under the old
+    key are listed, never changed or removed.
+    """
+    db_driver.require_sqlcipher()
+    path = Path(path) if path is not None else database.get_db_path()
+    _require_collector_stopped()
+    _require_quiet_file(path)
+    if db_driver.file_state(path) != "encrypted":
+        raise EncryptionError(f"{path} is not encrypted; there is no key to change")
+    old_key = db_driver.load_required_key(path)
+    version, counts = _read_source(path, key=old_key, encrypted=True)
+    if dry_run:
+        return RekeyResult(path, None, counts, version, True,
+                           _copies_opened_by(path, old_key))
+
+    key = db_driver.normalize_key(new_key) if new_key else secrets.token_hex(32)
+    if key == old_key:
+        raise EncryptionError("the new key equals the old one")
+    backup = _backup(path, version, key=old_key, encrypted=True,
+                     stamp=datetime.now(timezone.utc))
+    _rekey(path, old_key, key)
+    try:
+        verify_database_file(path, version, expected_counts=counts, key=key, encrypted=True)
+        if _opens(path, old_key):
+            raise EncryptionError("the old key still opens the database after rekey")
+    except (RuntimeError, *db_driver.ERRORS) as exc:
+        _rekey(path, key, old_key)
+        raise EncryptionError(f"the database did not verify under the new key ({exc}); it "
+                              f"is back on the old key (verified copy: {backup.name})") from None
+    try:
+        keystore.store_key(path, key)
+    except BaseException as exc:
+        _rekey(path, key, old_key)
+        verify_database_file(path, version, expected_counts=counts, key=old_key, encrypted=True)
+        if keystore.load_key(path) != old_key:  # the entry may have changed before the failure
+            keystore.store_key(path, old_key)
+        raise EncryptionError(
+            f"the keyring did not accept the new key ({exc}); the database is back on the "
+            "old key and unchanged") from None
+    verify_database_file(path, version, expected_counts=counts, key=None, encrypted=True)
+    return RekeyResult(path, backup, counts, version, False, _copies_opened_by(path, old_key),
+                       key=key)
+
+
+def _rekey(path: Path, old_key: str, new_key: str) -> None:
+    connection = db_driver.connect(path, key=old_key, encrypted=True)
+    try:
+        connection.isolation_level = None
+        connection.execute(f"PRAGMA rekey = \"x'{db_driver.normalize_key(new_key)}'\"")
+    finally:
+        connection.close()
+    _fsync(path)
+
+
+def _opens(path: Path, key: str) -> bool:
+    try:
+        db_driver.connect(path, read_only=True, key=key, encrypted=True).close()
+        return True
+    except db_driver.DatabaseKeyError:
+        return False
+
+
+def _copies_opened_by(path: Path, key: str) -> list[Path]:
+    """Encrypted files beside the database (not the database itself) that ``key`` opens."""
+    found = []
+    for candidate in sorted(path.parent.glob(f"{path.name}.*")):
+        if (candidate.is_file() and not candidate.name.endswith(_SIDE_FILES)
+                and db_driver.file_state(candidate) == "encrypted"):
+            try:
+                if _opens(candidate, key):
+                    found.append(candidate)
+            except (RuntimeError, *db_driver.ERRORS):
+                continue
+    return found
+
+
 def _read_source(path: Path, *, key, encrypted) -> tuple[int, dict[str, int]]:
     connection = db_driver.connect(path, read_only=True, key=key, encrypted=encrypted)
     try:

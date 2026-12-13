@@ -405,6 +405,85 @@ def test_keystore_without_secret_tool_is_a_clear_error(monkeypatch, tmp_path):
         keystore.load_key(tmp_path / "juli.db")
 
 
+# --- rekey ------------------------------------------------------------------------------
+
+def test_rekey_keeps_the_data_and_only_the_new_key_opens(keyring, demo_db, monkeypatch, capsys):
+    old_key = encryption.encrypt_database().key
+    monkeypatch.setenv("JULI_DB_ENCRYPTION", "on")
+    before_rows = memory_rows()
+    capsys.readouterr()
+
+    assert main.main(["db", "rekey"]) == 0
+    out = capsys.readouterr().out
+    new_key = keyring.entries[str(demo_db.resolve())]
+    assert new_key != old_key
+    assert out.count(db_driver.format_recovery_key(new_key)) == 1
+    assert old_key not in out and old_key[:8] not in out
+
+    assert memory_rows() == before_rows
+    with pytest.raises(db_driver.DatabaseKeyError):
+        db_driver.connect(demo_db, read_only=True, key=old_key, encrypted=True)
+    database.verify_database_file(demo_db, 2, expected_counts=counts(demo_db), key=new_key,
+                                  encrypted=True)
+
+    # the verified copy made before the change is still under the old key and is listed
+    backups = [p for p in demo_db.parent.iterdir() if ".backup-" in p.name
+               and db_driver.file_state(p) == "encrypted"]
+    assert len(backups) == 1
+    assert counts(backups[0], key=old_key, encrypted=True) == counts(demo_db)
+    assert "Still encrypted with the OLD key (1)" in out and backups[0].name in out
+
+
+def test_rekey_with_a_failing_keyring_leaves_the_old_key_working(keyring, demo_db, monkeypatch):
+    old_key = encryption.encrypt_database().key
+    monkeypatch.setenv("JULI_DB_ENCRYPTION", "on")
+    before_rows = memory_rows()
+    keyring.fail_store = True
+
+    with pytest.raises(encryption.EncryptionError, match="back on the old key"):
+        encryption.rekey_database()
+    assert keyring.entries[str(demo_db.resolve())] == old_key
+    assert memory_rows() == before_rows  # opened with the keyring's (old) key
+
+
+def test_rekey_that_does_not_verify_goes_back_to_the_old_key(keyring, demo_db, monkeypatch):
+    old_key = encryption.encrypt_database().key
+    monkeypatch.setenv("JULI_DB_ENCRYPTION", "on")
+    before_rows = memory_rows()
+    real_verify = encryption.verify_database_file
+    calls = []
+
+    def fail_first(*args, **kwargs):
+        calls.append(kwargs.get("key"))
+        if len(calls) == 1:  # the check under the new key (the backup's goes through database)
+            raise RuntimeError("verification failed (row counts differ in incidents)")
+        return real_verify(*args, **kwargs)
+
+    monkeypatch.setattr(encryption, "verify_database_file", fail_first)
+    with pytest.raises(encryption.EncryptionError, match="back on the old key"):
+        encryption.rekey_database()
+    assert keyring.entries[str(demo_db.resolve())] == old_key
+    assert memory_rows() == before_rows
+
+
+def test_rekey_dry_run_and_refusals_change_nothing(keyring, demo_db, monkeypatch, capsys):
+    with pytest.raises(encryption.EncryptionError, match="not encrypted"):
+        encryption.rekey_database()
+    old_key = encryption.encrypt_database().key
+    capsys.readouterr()
+    before = files_in(demo_db.parent)
+    original = digest(demo_db)
+
+    assert main.main(["db", "rekey", "--dry-run"]) == 0
+    assert "key is unchanged" in capsys.readouterr().out
+    monkeypatch.setattr(encryption, "active_collector_units", lambda: ["juli-collector.timer"])
+    assert main.main(["db", "rekey"]) == 1
+    assert encryption.STOP_HINT in capsys.readouterr().err
+
+    assert files_in(demo_db.parent) == before and digest(demo_db) == original
+    assert keyring.entries[str(demo_db.resolve())] == old_key
+
+
 # --- the real-database guard and the single connection path -------------------------
 
 def test_guard_keeps_encryption_commands_away_from_the_real_database(keyring, monkeypatch):

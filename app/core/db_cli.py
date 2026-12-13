@@ -1,7 +1,7 @@
-"""``main.py db status | encrypt | decrypt | encrypt-backups | restore-key``.
+"""``main.py db status | encrypt | decrypt | encrypt-backups | rekey | restore-key``.
 
-None of these commands deletes a file. The recovery key is printed once, by
-``db encrypt``, and nowhere else.
+None of these commands deletes a file. A recovery key is printed once, by
+``db encrypt`` or ``db rekey``, and nowhere else.
 """
 
 import argparse
@@ -15,7 +15,8 @@ THEFT_WARNING = ("While they exist, encrypting the database does not protect "
 
 def add_db_parser(subparsers) -> None:
     db = subparsers.add_parser("db", help="database encryption (SQLCipher): status, "
-                                          "encrypt, decrypt, encrypt-backups, restore-key")
+                                          "encrypt, decrypt, encrypt-backups, rekey, "
+                                          "restore-key")
     commands = db.add_subparsers(dest="db_command", required=True)
 
     status = commands.add_parser("status", help="encryption state; never shows the key")
@@ -39,6 +40,12 @@ def add_db_parser(subparsers) -> None:
                                 "plaintext backup; the plaintext copies are kept")
     backups.add_argument("--dry-run", action="store_true", help="only list")
     backups.set_defaults(handler=_encrypt_backups)
+
+    rekey = commands.add_parser(
+        "rekey", help="change the key (e.g. after the recovery key was exposed); copies "
+                      "under the old key are listed, not changed (stop the Collector first)")
+    rekey.add_argument("--dry-run", action="store_true", help="only check")
+    rekey.set_defaults(handler=_rekey)
 
     restore = commands.add_parser(
         "restore-key", help="type the recovery key (not echoed) and store it in the keyring")
@@ -131,6 +138,31 @@ def _encrypt_backups(args: argparse.Namespace) -> int:
         print("  " + encryption.removal_command(verified))
         print("(On an SSD no command can guarantee the old blocks are gone.)")
     return 1 if any(item.status == "failed" for item in results) else 0
+
+
+def _rekey(args: argparse.Namespace) -> int:
+    result = encryption.rekey_database(dry_run=args.dry_run)
+    _print_counts(result)
+    if result.dry_run:
+        print("Dry run: checks passed; nothing was written and the key is unchanged.")
+    else:
+        print(f"Backup (old key, verified): {result.backup.name}")
+        print(f"New key set and verified: {result.database}; the old key no longer opens it.")
+        print("The new key is stored in the system keyring.")
+        print()
+        print("NEW RECOVERY KEY - write it down now (paper or a password manager, not a file "
+              "here).")
+        print("It is shown only this once. The old recovery key no longer opens the database.")
+        print()
+        print("    " + db_driver.format_recovery_key(result.key))
+        print()
+    if result.old_key_copies:
+        print(f"Still encrypted with the OLD key ({len(result.old_key_copies)}); whoever has "
+              "the old key can read them:")
+        for path in result.old_key_copies:
+            print(f"  {path.name}")
+        print("JULI keeps them unchanged; re-encrypting or removing them is your decision.")
+    return 0
 
 
 def _restore_key(args: argparse.Namespace) -> int:
