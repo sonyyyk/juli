@@ -50,7 +50,7 @@ memory yet; the next step, **M5 (Incident Chat)**, is not ready.
 
 | | What |
 |---|---|
-| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup |
+| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup · data privacy: private data folder, sanitizing of everything written to memory, snapshot and backup retention (off by default), optional database encryption (SQLCipher, `main.py db ...`) |
 | **Partial** | Tool layer: 3 of 7 planned categories (System, Processes, Network); Services, Containers, Filesystem and Logs have no tools yet · Monitoring: no baseline detection, USE Method or Four Golden Signals; PSI is read live, not stored · Chat sees the monitoring context only; the model cannot call tools |
 | **Not yet** | Memory steps M5–M7: Incident Chat (next step), consolidation into knowledge, retrieval · automatic anomaly → incident transition · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner · the Settings page (the gear in the header is a placeholder) |
 
@@ -445,7 +445,9 @@ running in your session.
   checks). It makes a verified backup, writes an encrypted copy, checks it by
   content (schema version, `integrity_check`, rows of every table), stores the key
   and then swaps the files. Then set `JULI_DB_ENCRYPTION=on` for every JULI process,
-  e.g. in `~/.config/environment.d/juli.conf`. With `on`, JULI refuses a plaintext
+  e.g. in `~/.config/environment.d/juli.conf`, then `systemctl --user daemon-reload`
+  (the Collector picks it up) and log out and in again (the desktop window and
+  terminals started earlier do not see it). With `on`, JULI refuses a plaintext
   database and never creates one without the key; with `off`, it refuses an
   encrypted one.
 - *The key* is a random 256-bit key, stored in the GNOME keyring (Secret Service,
@@ -454,7 +456,8 @@ running in your session.
   is locked with your login password, so the protection is as strong as that
   password. JULI never writes the key to a file, a log or the environment, and it
   asks the keyring on every connection. If the keyring is locked or missing, JULI
-  stops with an error and the Collector skips its run.
+  stops with an error and the Collector skips its run (one line in the journal,
+  exit code 1, no traceback).
 - *Recovery key:* `db encrypt` shows it once. Write it down on paper or in a
   password manager, not in a file on this laptop.
 - *Lost keyring* (new account, reinstall, moved database): `main.py db
@@ -474,8 +477,9 @@ running in your session.
 
 **Old plaintext copies stay until you decide.** JULI deletes nothing here. After
 encryption the original is kept as `juli.db.plaintext-YYYYMMDD` (mode 600), next to
-the older plaintext `juli.db.backup-*` files. While any of them exists, encryption
-does not protect against theft. `main.py db encrypt-backups` writes a verified
+the older plaintext `juli.db.backup-*` files, and every `db rekey` leaves a verified
+copy under the previous key. While a plaintext file exists, encryption does not
+protect against theft; a copy under an old key is as safe as that old key. `main.py db encrypt-backups` writes a verified
 encrypted `<copy>.enc` beside each of them and prints a command to remove the
 plaintext ones; whether and when to run it is your decision. On an unencrypted
 SSD, removed files may remain recoverable for a while; no command can guarantee

@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app, the Collector timer, the brand and Home v3 (updated 2026-12-13). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app, the Collector timer, the brand, Home v3 and the data privacy layers incl. database encryption (updated 2026-12-13). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -81,6 +81,9 @@ Implemented:
 - Memory step M3: `main.py incident check <id> <tool> [--param k=v] [--hypothesis <id>]` runs one read tool for an incident under investigation and records diagnostic action (initiator `user`) -> tool result -> evidence (actor `rule`, deterministic summary; none for an `error` result). Stored tool output is sanitized (`app/memory/sanitize.py`: own home -> `~`, other `/home/<name>` -> `/home/<user>`, user name -> `<user>`) before the 64 KiB limit. Evidence from a tool result requires an action of the same incident.
 - Memory step M4: `incident hypothesis add / list / conclude <hyp> inconclusive / retest` and `incident link <ev> supports|contradicts <hyp>` / `incident link refute <rel>` (all actor `user`). Hypothesis rules (`app/memory/hypothesis_rules.py`, actor `rule`, applied in the same transaction as the link): live tool supports only -> `supported`; tool contradicts only -> `refuted`; both -> `testing` (conflict); non-tool contradicts -> `testing`; memory-origin hypotheses need a new check (C10). Final hypotheses move back only after a new link or the user's retest (C11). `check --hypothesis` moves `proposed -> testing` when it yields evidence. LLM-created links cannot drive the rules.
 - Memory step M4.1: `list_top_processes` tool; `get_process_info` measures CPU over 1 s; `incident observe <id> --snapshot latest|<id> | --anomalies [--dry-run]` imports monitoring data as observations (`source_type = snapshot`, actor `rule`; not evidence); `incident link` requires `--reason`, kept in `memory_events` and shown as `why:` in `incident show`.
+- Data privacy (2026-12-13, README «Data and privacy»): the dashboard listens on 127.0.0.1 only, no telemetry; a data folder / database files created by JULI get modes 0700 / 0600 (`app/core/files.py`); tools never return command lines, environment, executable paths or process owners (tested); every free-text and JSON field written to memory is sanitized on write (`~`, `/home/<user>`, `<user>`, host name stored as `<host>`; older records are not rewritten: the journal is immutable).
+- Retention (`app/core/retention.py`, `main.py maintenance [--dry-run]`, `deploy/systemd/juli-maintenance.*`): deletes snapshots older than `JULI_SNAPSHOT_RETENTION_DAYS` (except those memory refers to) and backups beyond `JULI_BACKUP_KEEP`; both `0` = off by default; the maintenance timer is not installed; memory tables are never touched.
+- Database encryption (SQLCipher 4.12 via `sqlcipher3-binary` 0.6.0; `docs/db_encryption_report.md`): `JULI_DB_ENCRYPTION=on|off` (default off). `app/core/db_driver.py` is the only place that opens SQLite (static test: no `sqlite3.connect` / `Row` / `Cursor` / error classes / `isinstance(..., sqlite3...)` elsewhere; use `db_driver.row_factory()` and `db_driver.ERRORS` etc.); it checks the file signature (on + plaintext or off + encrypted is refused; no key creates no file). Raw 32-byte key in the GNOME keyring via `secret-tool` (`app/core/keystore.py`, stdin/stdout only, asked on every connection). `main.py db status | encrypt | decrypt | rekey | restore-key | encrypt-backups`, all with content-verified copies; none deletes a file. Nine test suites run in plain and encrypted mode (`db_mode` fixture, `BOTH_DB_MODES`).
 
 Partially implemented:
 
@@ -97,9 +100,9 @@ Not implemented:
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.
 
-Tests: `.venv/bin/python -m pytest -q` → 974 passed, 47 subtests passed (42 test files, run on 2026-12-13).
+Tests: `.venv/bin/python -m pytest -q` → 1307 passed, 1 skipped, 47 subtests passed (46 test files, run on 2026-12-13). The skipped test migrates a copy of the real database, which tests cannot do once it is encrypted (they never use the real key).
 
-Real database `data/juli.db` (2026-12-13, read with `mode=ro`): schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day); memory tables hold 4 incidents and 44 events.
+Real database `data/juli.db` (2026-12-13, read only): **encrypted** with SQLCipher since 2026-12-13 (`JULI_DB_ENCRYPTION=on` in `~/.config/environment.d/juli.conf`; the key was rotated with `db rekey` after an exposure; current key in the keyring and the user's password manager); schema version 2; the Collector timer is enabled since 2026-12-08 (snapshots grow by ~8640 a day; 5803 on 2026-12-13); memory tables hold 4 incidents and 44 events. `data/` also holds four **plaintext** database files (`juli.db.backup-20261103`, `juli.db.backup-20261107-v1`, `juli.db.backup-20261213-v2`, `juli.db.plaintext-20261213`) and three copies under **old keys** (`juli.db.backup-20261213-v2-150042`, `-150403`, `-150456`): until they are gone there is no protection against theft. They stay until the user decides (rule 14).
 
 ## Development rules
 
@@ -116,6 +119,7 @@ Real database `data/juli.db` (2026-12-13, read with `mode=ro`): schema version 2
 11. Preserve approved architecture unless a change is explicitly discussed and approved.
 12. Do not install packages without asking.
 13. Do not commit or push to Git without approval.
+14. Never delete anything in `data/` (database, backups, plaintext or old-key copies, snapshots), even unencrypted files, without Sofiia's explicit decision; JULI's own commands never delete there either.
 
 ## Development workflow
 
