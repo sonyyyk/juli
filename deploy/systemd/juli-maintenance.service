@@ -1,0 +1,17 @@
+# JULI maintenance: deletes old monitoring snapshots and old database backups.
+# NOT installed by default. Install it only deliberately, when JULI is ready for it:
+# with the default values below (0) it deletes nothing. Snapshots that memory refers
+# to and the memory tables are never deleted. Preview first:
+#   JULI_SNAPSHOT_RETENTION_DAYS=30 JULI_BACKUP_KEEP=3 .venv/bin/python main.py maintenance --dry-run
+[Unit]
+Description=JULI maintenance (snapshot and backup retention)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/juli
+# 0 = keep everything. Set values >= 1 only on purpose.
+Environment=JULI_SNAPSHOT_RETENTION_DAYS=0
+Environment=JULI_BACKUP_KEEP=0
+ExecStart=%h/projects/juli/.venv/bin/python main.py maintenance
+Nice=19
+TimeoutStartSec=300

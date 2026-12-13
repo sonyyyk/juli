@@ -1,0 +1,12 @@
+# Runs juli-maintenance.service once a day. NOT installed by default: see the
+# comment in juli-maintenance.service before enabling it.
+[Unit]
+Description=Run JULI maintenance once a day
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

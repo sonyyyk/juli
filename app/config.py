@@ -15,6 +15,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_COLLECTOR_INTERVAL_SECONDS = 10
 DEFAULT_RECENT_WINDOW_MINUTES = 15
 DEFAULT_MONITORING_CONTEXT_MAX_CHARS = 4000
+# Retention is off by default: nothing is deleted until the user sets a value >= 1.
+DEFAULT_SNAPSHOT_RETENTION_DAYS = 0
+DEFAULT_BACKUP_KEEP = 0
 
 
 def get_db_path() -> Path:
@@ -75,6 +78,31 @@ def get_reduce_motion() -> bool:
     if value in ("0", "false", "no", "off"):
         return False
     raise ValueError(f"{name} must be 1/0, true/false, yes/no or on/off")
+
+
+def get_snapshot_retention_days() -> int:
+    """Days to keep monitoring snapshots (``JULI_SNAPSHOT_RETENTION_DAYS``); 0 keeps all.
+
+    Snapshots that memory refers to are kept regardless (``main.py maintenance``)."""
+    return _non_negative_int("JULI_SNAPSHOT_RETENTION_DAYS", DEFAULT_SNAPSHOT_RETENTION_DAYS)
+
+
+def get_backup_keep() -> int:
+    """How many database backups to keep (``JULI_BACKUP_KEEP``); 0 keeps all."""
+    return _non_negative_int("JULI_BACKUP_KEEP", DEFAULT_BACKUP_KEEP)
+
+
+def _non_negative_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        raise ValueError(f"{name} must be an integer >= 0 (0 = keep everything)") from None
+    if value < 0:
+        raise ValueError(f"{name} must be an integer >= 0 (0 = keep everything)")
+    return value
 
 
 def _positive_int(name: str, default: int) -> int:

@@ -13,6 +13,7 @@ from app.agent.core import AgentCore, monitoring_context_message
 from app.config import get_collector_interval_seconds, get_db_path
 from app.core.collector import collect_system_snapshot, run_collector
 from app.core.database import ensure_schema, get_schema_version
+from app.core.retention import apply_retention, plan_retention
 from app.llm.config import OllamaConfig
 from app.llm.ollama import OllamaProvider
 from app.memory.errors import MemoryModelError
@@ -88,6 +89,18 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     chat.set_defaults(handler=_chat)
 
+    maintenance = subparsers.add_parser(
+        "maintenance",
+        help="delete old snapshots and backups (off unless JULI_SNAPSHOT_RETENTION_DAYS / "
+        "JULI_BACKUP_KEEP are >= 1); memory is never touched",
+    )
+    maintenance.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="only show what would be deleted (opens the database read-only)",
+    )
+    maintenance.set_defaults(handler=_maintenance)
+
     add_incident_parser(subparsers)
     add_memory_parser(subparsers)  # read-only: never calls ensure_schema()
 
@@ -124,6 +137,38 @@ def _collect(args: argparse.Namespace) -> int:
     ensure_schema()
     run_collector(interval)
     return 0
+
+
+def _maintenance(args: argparse.Namespace) -> int:
+    # No ensure_schema(): maintenance never migrates the database.
+    plan = plan_retention()
+    print(format_retention_plan(plan))
+    if args.dry_run:
+        print("Dry run: nothing was deleted.")
+        return 0
+    result = apply_retention(plan)
+    print(f"Deleted {result.snapshots_deleted} snapshot(s) and "
+          f"{len(result.backups_deleted)} backup(s).")
+    return 0
+
+
+def format_retention_plan(plan) -> str:
+    lines = [f"Database: {plan.database}"]
+    if plan.cutoff is None:
+        lines.append(f"Snapshots: {plan.snapshots_total}; retention off "
+                     "(JULI_SNAPSHOT_RETENTION_DAYS=0), none will be deleted")
+    else:
+        lines.append(
+            f"Snapshots: {plan.snapshots_total}; older than {plan.retention_days} days "
+            f"(before {plan.cutoff}): {plan.snapshots_old}, kept because memory refers to "
+            f"them: {plan.snapshots_referenced}, to delete: {plan.snapshots_to_delete}")
+    if plan.backup_keep < 1:
+        lines.append(f"Backups: {len(plan.backups)}; all kept (JULI_BACKUP_KEEP=0)")
+    else:
+        lines.append(f"Backups: {len(plan.backups)}; keep the newest {plan.backup_keep}, "
+                     f"to delete: {len(plan.backups_to_delete)}")
+        lines.extend(f"  delete {path.name}" for path in plan.backups_to_delete)
+    return "\n".join(lines)
 
 
 def _analyze(args: argparse.Namespace) -> int:

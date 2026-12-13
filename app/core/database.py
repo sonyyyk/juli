@@ -3,7 +3,7 @@ from pathlib import Path
 import sqlite3
 from typing import Callable
 
-from app.config import get_db_path
+from app.config import get_backup_keep, get_db_path
 from app.core.files import create_private_file, make_private_dirs
 
 
@@ -305,8 +305,11 @@ def backup_database(connection: sqlite3.Connection, version: int) -> Path:
     """Copy the database next to itself before a migration and return the copy's path.
 
     Raises ``RuntimeError`` when the copy cannot be made or verified; the
-    caller must then not migrate.
+    caller must then not migrate. Only after the new copy is verified, and only when
+    ``JULI_BACKUP_KEEP`` >= 1, the oldest copies beyond that number are deleted;
+    by default (0) every copy is kept.
     """
+    keep = get_backup_keep()  # an invalid value stops here, before anything is written
     source = get_db_path()
     stamp = datetime.now(timezone.utc)
     target = _free_backup_path(source, stamp, version)
@@ -322,6 +325,10 @@ def backup_database(connection: sqlite3.Connection, version: int) -> Path:
         raise RuntimeError(
             f"Could not back up the database to {target}: {exc}; migration not applied."
         ) from exc
+    if keep >= 1:
+        from app.core.retention import rotate_backups
+
+        rotate_backups(source, keep)
     return target
 
 
