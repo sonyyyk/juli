@@ -338,7 +338,8 @@ Run from the repository root. Tests use temporary databases and never modify
 ```text
 main.py                  CLI entry point
 app/config.py            JULI_* configuration
-app/core/                database schema, migrations, Collector
+app/core/                database schema, migrations, Collector; files.py (file permissions),
+                         retention.py (snapshot and backup retention)
 app/tools/               read-only tools and the tool registry
 app/models/              Observation model
 app/monitoring/          history reader, anomalies, temporal analysis, PSI, significance, analysis
