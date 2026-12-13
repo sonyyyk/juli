@@ -4,12 +4,22 @@ import sqlite3
 from typing import Callable
 
 from app.config import get_db_path
+from app.core.files import create_private_file, make_private_dirs
 
 
 def get_connection() -> sqlite3.Connection:
-    """Return a connection to the JULI SQLite database with foreign keys enforced."""
+    """Return a connection to the JULI SQLite database with foreign keys enforced.
+
+    A new database folder is created with mode 0700 and a new database file with
+    mode 0600; existing ones are left as they are.
+    """
     path = get_db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private_dirs(path.parent)
+    if not path.exists():
+        try:
+            create_private_file(path)
+        except FileExistsError:
+            pass  # created meanwhile, e.g. by the Collector
     connection = sqlite3.connect(path)
     try:
         connection.execute("PRAGMA foreign_keys = ON")
@@ -301,6 +311,7 @@ def backup_database(connection: sqlite3.Connection, version: int) -> Path:
     stamp = datetime.now(timezone.utc)
     target = _free_backup_path(source, stamp, version)
     try:
+        create_private_file(target)  # mode 0600; never reuses an existing file
         destination = sqlite3.connect(target)
         try:
             connection.backup(destination)

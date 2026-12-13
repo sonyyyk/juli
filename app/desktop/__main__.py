@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from app.core.files import make_private_dirs
 from app.desktop.server import DashboardServer, install_signal_handlers, state_dir
 
 
@@ -18,7 +19,7 @@ def acquire_single_instance(path: Path | None = None):
     """An exclusive lock held for the life of the process, or ``None`` if JULI
     is already open. The kernel releases it when the process ends."""
     path = path or lock_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private_dirs(path.parent)  # 0700 if new; an existing folder stays
     handle = open(path, "w")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)

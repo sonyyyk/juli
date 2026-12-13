@@ -1,3 +1,5 @@
+import os
+import stat
 import sqlite3
 
 import pytest
@@ -143,3 +145,64 @@ def test_get_connection_uses_configured_path_and_creates_directory(db_path):
     connection.close()
 
     assert db_path.parent.is_dir()
+
+
+# --- private data folder (owner only) -----------------------------------------------------
+
+
+@pytest.fixture
+def open_umask():
+    """A permissive umask, so that the modes below come from JULI, not from the umask."""
+    previous = os.umask(0o022)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+def mode(path):
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_new_database_folder_and_file_are_private(tmp_path, monkeypatch, open_umask):
+    path = tmp_path / "new" / "sub" / "juli.db"
+    monkeypatch.setenv("JULI_DB_PATH", str(path))
+
+    database.ensure_schema()
+
+    assert mode(tmp_path / "new") == 0o700
+    assert mode(tmp_path / "new" / "sub") == 0o700
+    assert mode(path) == 0o600
+
+
+def test_existing_database_folder_is_left_as_it_is(tmp_path, monkeypatch, open_umask):
+    folder = tmp_path / "shared"
+    folder.mkdir()
+    folder.chmod(0o755)
+    monkeypatch.setenv("JULI_DB_PATH", str(folder / "juli.db"))
+
+    database.get_connection().close()
+
+    assert mode(folder) == 0o755
+    assert mode(folder / "juli.db") == 0o600  # the new file is still private
+
+
+def test_existing_database_file_is_left_as_it_is(db_path, open_umask):
+    db_path.parent.mkdir(parents=True)
+    raw(db_path, LEGACY_SCHEMA)
+    db_path.chmod(0o644)
+
+    database.get_connection().close()
+
+    assert mode(db_path) == 0o644  # only the user changes modes of existing files
+
+
+def test_backup_copy_is_private(db_path, open_umask):
+    db_path.parent.mkdir(parents=True)
+    raw(db_path, LEGACY_SCHEMA)
+
+    database.ensure_schema()
+
+    backups = list(db_path.parent.glob("juli.db.backup-*"))
+    assert len(backups) == 1
+    assert mode(backups[0]) == 0o600

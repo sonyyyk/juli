@@ -119,7 +119,9 @@ Run Streamlit as `python -m streamlit` from the repository root: the plain
 
 `app/dashboard.py` is a router: the JULI header (the J mark, **Головна ·
 Моніторинг · Пам'ять** and a settings gear that is not active yet) is drawn on
-every page. The interface text is in Ukrainian.
+every page. The interface text is in Ukrainian. The dashboard listens on 127.0.0.1 only
+and sends no usage statistics (`.streamlit/config.toml`); to open it from the
+network you must change that file deliberately.
 
 - **Home (Головна).** On the left, a panel with a switch **«Розмова |
   Інциденти N»**:
@@ -261,7 +263,8 @@ draws the graph with its built-in Graphviz (WebAssembly, local).
 
 The **JULI** window (pywebview with Qt / PySide6) starts the dashboard in the
 background on `127.0.0.1` and shows it inside. Closing the window stops the
-dashboard. Only one copy runs at a time.
+dashboard. Only one copy runs at a time. The window, too, runs the dashboard on
+127.0.0.1 only and without usage statistics.
 
 ```bash
 .venv/bin/pip install -r requirements-desktop.txt   # once (~680 MB)
@@ -395,6 +398,8 @@ code has changed since then; this README describes the current `main`.
 
 `data/*.db` and database backups are not tracked by git. Migrating an existing
 database first makes a backup: `<db>.backup-YYYYMMDD-v<old version>`.
+A database folder and files that JULI creates are private to you (folder 0700,
+files 0600); JULI never changes the modes of existing ones.
 
 ## License
 

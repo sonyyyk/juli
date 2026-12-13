@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import signal
+import stat
 import socket
 import sys
 import time
@@ -164,3 +165,20 @@ def test_a_large_log_is_rotated(fake):
 
     assert (server.log_path.parent / "desktop.log.1").exists()
     assert server.log_path.stat().st_size < server_module.LOG_MAX_BYTES
+
+
+def test_a_new_log_folder_is_private_and_an_existing_one_is_left(fake, tmp_path):
+    previous = os.umask(0o022)
+    try:
+        server = fake()  # log_dir = tmp_path / "state", not created yet
+        server.start()
+        server.stop()
+        assert stat.S_IMODE((tmp_path / "state").stat().st_mode) == 0o700
+
+        (tmp_path / "state").chmod(0o755)
+        server = fake()
+        server.start()
+        server.stop()
+        assert stat.S_IMODE((tmp_path / "state").stat().st_mode) == 0o755
+    finally:
+        os.umask(previous)

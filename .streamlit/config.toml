@@ -5,6 +5,13 @@
 
 [server]
 enableStaticServing = true
+# Safe defaults for every launch (the desktop app also passes them explicitly):
+# only this computer can open the dashboard. To open it from the network,
+# change this value deliberately.
+address = "127.0.0.1"
+
+[browser]
+gatherUsageStats = false   # no usage statistics are sent to Streamlit
 
 [client]
 toolbarMode = "minimal"

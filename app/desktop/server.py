@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 from app.config import PROJECT_ROOT
+from app.core.files import make_private_dirs
 
 HOST = "127.0.0.1"
 HEALTH_PATH = "/_stcore/health"
@@ -93,7 +94,7 @@ class DashboardServer:
             return self.url
         self.port = free_port()
         self._rotate_log()
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        make_private_dirs(self.log_path.parent)  # 0700 if new; an existing folder stays
         self._log = open(self.log_path, "ab")
         self._log.write(f"\n--- start {time.strftime('%Y-%m-%d %H:%M:%S')} port {self.port}"
                         f" ---\n".encode())
