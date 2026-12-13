@@ -14,7 +14,7 @@ payload limit (C13). It needs schema version 2 (``ensure_schema()``).
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import sqlite3
 from typing import Any
@@ -73,6 +73,47 @@ class RuleOutcome:
     blocked: bool = False
 
 
+# Data hygiene (layer 4): every free-text or JSON field of a memory record passes the
+# sanitizer when it is written, in ``_insert`` / ``_update``, the only two writes, so no
+# public method can skip it. Existing rows are never rewritten: ``_update`` cleans only
+# the fields it changes. Fields left out are ids, statuses, labels and times
+# (``NOT_FREE_TEXT``); a test checks that every field of every model is in one list.
+SANITIZED_FIELDS: dict[str, tuple[str, ...]] = {
+    "incidents": ("title", "symptom_text", "resolution_summary", "host_context"),
+    "observations": ("statement", "resource", "metric", "unit"),
+    "hypotheses": ("statement", "status_reason"),
+    "diagnostic_actions": ("parameters",),
+    "tool_results": ("parameters", "payload", "error"),
+    "evidence": ("summary",),
+    "memory_relations": (),
+    "knowledge": ("statement", "symptom_signature", "verification_procedure", "scope"),
+    "memory_events": ("reason",),
+}
+NOT_FREE_TEXT: dict[str, tuple[str, ...]] = {
+    "incidents": ("id", "status", "opened_by", "root_cause_hypothesis_id", "created_at",
+                  "updated_at", "closed_at"),
+    "observations": ("id", "incident_id", "kind", "observed_at", "freshness", "source_type",
+                     "source_ref", "value"),
+    "hypotheses": ("id", "incident_id", "origin", "origin_knowledge_id", "status", "created_at",
+                   "updated_at"),
+    "diagnostic_actions": ("id", "incident_id", "hypothesis_id", "kind", "tool_name", "initiator",
+                           "risk_level", "approval", "status", "tool_result_id", "started_at",
+                           "finished_at"),
+    "tool_results": ("id", "tool_name", "status", "created_at"),
+    "evidence": ("id", "incident_id", "source_type", "source_ref", "quality", "assessed_by",
+                 "created_at"),
+    "memory_relations": ("id", "src_type", "src_id", "relation", "relation_class", "dst_type",
+                         "dst_id", "status", "basis_evidence_id", "created_by", "created_at"),
+    "knowledge": ("id", "kind", "status", "source_incident_ids", "times_confirmed",
+                  "times_refuted", "last_confirmed_at", "superseded_by", "created_at",
+                  "updated_at"),
+    "memory_events": ("id", "entity_type", "entity_id", "event", "actor", "at", "old_value",
+                      "new_value"),
+}
+# The host name identifies the machine (here it is also the login): never stored.
+HOST_PLACEHOLDER = "<host>"
+
+
 ID_PREFIXES = {"incident": "inc_", "hypothesis": "hyp_", "evidence": "ev_",
                "memory_relation": "rel_"}
 
@@ -115,7 +156,7 @@ class MemoryRepository:
                 created_at=now,
                 updated_at=now,
             )
-            self._insert(connection, incident)
+            incident = self._insert(connection, incident)
             self._event(connection, "incident", incident.id, "created", actor, now,
                         new=incident.status, reason=reason)
         return incident
@@ -195,7 +236,7 @@ class MemoryRepository:
                 self._require_snapshot(connection, source_ref)
             elif source_type == "tool_result":
                 self._load(connection, "tool_result", source_ref)
-            self._insert(connection, observation)
+            observation = self._insert(connection, observation)
             self._event(connection, "observation", observation.id, "created", actor, now)
         return observation
 
@@ -215,7 +256,7 @@ class MemoryRepository:
                     id=new_id("observation"), incident_id=incident_id, **item)
                 if observation.source_type == "snapshot":
                     self._require_snapshot(connection, observation.source_ref)
-                self._insert(connection, observation)
+                observation = self._insert(connection, observation)
                 self._event(connection, "observation", observation.id, "created", actor, now,
                             reason=reason)
                 created.append(observation)
@@ -283,7 +324,7 @@ class MemoryRepository:
                 created_at=now,
                 updated_at=now,
             )
-            self._insert(connection, hypothesis)
+            hypothesis = self._insert(connection, hypothesis)
             self._event(connection, "hypothesis", hypothesis.id, "created", actor, now,
                         new="proposed", reason=reason)
         return hypothesis
@@ -614,7 +655,7 @@ class MemoryRepository:
                 approval="not_required" if kind == "read_check" else "pending",
                 status="planned",
             )
-            self._insert(connection, action)
+            action = self._insert(connection, action)
             self._event(connection, "diagnostic_action", action.id, "created", actor, now,
                         new="planned", reason=reason)
         return action
@@ -703,7 +744,7 @@ class MemoryRepository:
                 error=self.sanitizer(tool_result["error"]),
                 created_at=now,
             )
-            self._insert(connection, stored)
+            stored = self._insert(connection, stored)
             self._event(connection, "tool_result", stored.id, "created", actor, now,
                         new=stored.status)
         return stored
@@ -750,7 +791,7 @@ class MemoryRepository:
                 observation = self._load(connection, "observation", source_ref)
                 if observation.incident_id != incident_id:
                     raise InvariantViolation("the observation belongs to another incident")
-            self._insert(connection, evidence)
+            evidence = self._insert(connection, evidence)
             self._event(connection, "evidence", evidence.id, "created", actor, now)
         return evidence
 
@@ -808,7 +849,7 @@ class MemoryRepository:
         if basis_evidence_id is not None:
             self._load(connection, "evidence", basis_evidence_id)
         _check_causal_basis(relation_record)
-        self._insert(connection, relation_record)
+        relation_record = self._insert(connection, relation_record)
         self._event(connection, "memory_relation", relation_record.id, "linked", actor, now,
                     new=status, reason=reason)
         return relation_record
@@ -875,7 +916,7 @@ class MemoryRepository:
             )
             for incident_id in knowledge.source_incident_ids:
                 self._load(connection, "incident", incident_id)
-            self._insert(connection, knowledge)
+            knowledge = self._insert(connection, knowledge)
             self._event(connection, "knowledge", knowledge.id, "created", actor, now,
                         new=status, reason=reason)
         return knowledge
@@ -1121,14 +1162,21 @@ class MemoryRepository:
         if row is None:
             raise NotFound(f"snapshot {source_ref!r} does not exist")
 
-    def _insert(self, connection: sqlite3.Connection, record) -> None:
+    def _insert(self, connection: sqlite3.Connection, record):
+        """Write a new record, sanitized; return what was written."""
         table = _table_of(record)
+        record = replace(record, **self._clean(table, {
+            name: getattr(record, name) for name in SANITIZED_FIELDS[table]}))
         values = record.to_row()
         columns = ", ".join(values)
         marks = ", ".join("?" for _ in values)
         connection.execute(f"INSERT INTO {table} ({columns}) VALUES ({marks})", tuple(values.values()))
+        return record
 
     def _update(self, connection: sqlite3.Connection, record, changes: dict[str, Any]):
+        changes = {**changes, **self._clean(_table_of(record), {
+            name: value for name, value in changes.items()
+            if name in SANITIZED_FIELDS[_table_of(record)]})}  # only the changed fields
         updated = type(record)(**{**record.__dict__, **changes})  # re-validates every field
         values = {name: updated.to_row()[name] for name in changes}
         assignments = ", ".join(f"{name} = ?" for name in values)
@@ -1137,6 +1185,15 @@ class MemoryRepository:
             (*values.values(), record.id),
         )
         return updated
+
+    def _clean(self, table: str, values: dict[str, Any]) -> dict[str, Any]:
+        """Sanitize free-text / JSON values; ``None`` stays ``None``."""
+        cleaned = {name: (None if value is None else self.sanitizer(value))
+                   for name, value in values.items()}
+        context = cleaned.get("host_context") if table == "incidents" else None
+        if isinstance(context, dict) and context.get("hostname") is not None:
+            cleaned["host_context"] = {**context, "hostname": HOST_PLACEHOLDER}
+        return cleaned
 
     def _event(
         self,

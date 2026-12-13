@@ -63,7 +63,7 @@ def test_open_creates_an_open_user_incident_with_host_context(cli):
     incident = MemoryRepository().get("incident", incident_id)
     assert (incident.status, incident.opened_by, incident.title) == ("open", "user", "Disk almost full")
     assert incident.symptom_text == "Диск майже заповнений"
-    assert incident.host_context == HOST
+    assert incident.host_context == {**HOST, "hostname": "<host>"}  # the host name is never stored
     assert events(incident_id) == [("created", None, "open", "user", None)]
 
 
@@ -200,7 +200,7 @@ def test_show_prints_incident_records_and_full_event_history(cli, repo):
 
     assert code == 0
     for text in (f"Incident {incident_id}", "Status:     investigating", "Opened by:  user",
-                 "Диск майже заповнений", "Resolution summary:\n  none", "hostname: testbox",
+                 "Диск майже заповнений", "Resolution summary:\n  none", "hostname: <host>",
                  "juli_version: 0.2.0", "schema_version: 2", "Observations (1):",
                  observation.id, "Disk is almost full", "Hypotheses (1):", hypothesis.id,
                  "origin llm", "Events (4):"):
