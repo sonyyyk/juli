@@ -13,6 +13,7 @@ from app.config import get_collector_interval_seconds, get_db_path
 from app.core import db_driver
 from app.core.collector import collect_system_snapshot, run_collector
 from app.core.database import ensure_schema, get_schema_version
+from app.core.db_cli import add_db_parser
 from app.core.retention import apply_retention, plan_retention
 from app.llm.config import OllamaConfig
 from app.llm.ollama import OllamaProvider
@@ -101,6 +102,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     maintenance.set_defaults(handler=_maintenance)
 
+    add_db_parser(subparsers)  # never calls ensure_schema(); deletes nothing
     add_incident_parser(subparsers)
     add_memory_parser(subparsers)  # read-only: never calls ensure_schema()
 
