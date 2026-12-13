@@ -33,6 +33,24 @@ def get_db_path() -> Path:
     return Path(raw.strip()).expanduser().resolve()
 
 
+def get_db_encryption() -> bool:
+    """Whether the database is encrypted with SQLCipher (``JULI_DB_ENCRYPTION``: on/off).
+
+    Off by default. When on, every connection needs the key from the system keyring
+    (``app.core.keystore``) and a plaintext database is refused, never opened.
+    """
+    name = "JULI_DB_ENCRYPTION"
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return False
+    value = raw.strip().lower()
+    if value in ("on", "1", "true", "yes"):
+        return True
+    if value in ("off", "0", "false", "no"):
+        return False
+    raise ValueError(f"{name} must be on or off")
+
+
 def get_collector_interval_seconds() -> int:
     """Return the Collector interval in seconds (``JULI_COLLECTOR_INTERVAL_SECONDS``)."""
     return _positive_int(

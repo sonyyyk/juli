@@ -13,7 +13,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import sqlite3
+from app.core import db_driver
 
 from app.monitoring.data_quality import parse_snapshot_timestamp
 from app.ui import headline as headline_module
@@ -89,7 +89,7 @@ def memory_count(path: Path | None = None) -> int | None:
             "SELECT (SELECT COUNT(*) FROM knowledge WHERE status = 'verified')"
             " + (SELECT COUNT(*) FROM hypotheses WHERE status = 'supported')").fetchone()
         return int(row[0])
-    except sqlite3.Error:
+    except db_driver.ERRORS:
         return None
     finally:
         connection.close()

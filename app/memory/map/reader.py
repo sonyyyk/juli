@@ -8,9 +8,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 import sqlite3
-from urllib.parse import quote
 
 from app.config import get_db_path
+from app.core import db_driver
 from app.memory.models import (
     DiagnosticAction, Evidence, Hypothesis, Incident, IncidentObservation, Knowledge,
     MemoryEvent, MemoryRelation, StoredToolResult, parse_utc,
@@ -40,9 +40,12 @@ def connect_read_only(path: Path | None = None) -> sqlite3.Connection:
     path = Path(path) if path is not None else get_db_path()
     if not path.exists():
         raise MemoryMapError(f"database {path} does not exist")
-    connection = sqlite3.connect(f"file:{quote(str(path.resolve()))}?mode=ro", uri=True)
     try:
-        connection.row_factory = sqlite3.Row
+        connection = db_driver.connect(path, read_only=True)
+    except db_driver.DatabaseAccessError as error:  # key, keyring or encryption mode
+        raise MemoryMapError(str(error)) from None
+    try:
+        connection.row_factory = db_driver.row_factory(connection)
         connection.execute("PRAGMA query_only = ON")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version < MEMORY_SCHEMA_VERSION:

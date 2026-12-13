@@ -3,7 +3,8 @@ from pathlib import Path
 import sqlite3
 from typing import Callable
 
-from app.config import get_backup_keep, get_db_path
+from app.config import get_backup_keep, get_db_encryption, get_db_path
+from app.core import db_driver
 from app.core.files import create_private_file, make_private_dirs
 
 
@@ -11,16 +12,23 @@ def get_connection() -> sqlite3.Connection:
     """Return a connection to the JULI SQLite database with foreign keys enforced.
 
     A new database folder is created with mode 0700 and a new database file with
-    mode 0600; existing ones are left as they are.
+    mode 0600; existing ones are left as they are. With ``JULI_DB_ENCRYPTION=on``
+    the key comes from the system keyring and is checked before anything is
+    created: without it no file is made (``app.core.db_driver``).
     """
     path = get_db_path()
+    encrypted = get_db_encryption()
+    key = None
+    if encrypted:
+        db_driver.require_sqlcipher()
+        key = db_driver.load_required_key(path)
     make_private_dirs(path.parent)
     if not path.exists():
         try:
             create_private_file(path)
         except FileExistsError:
             pass  # created meanwhile, e.g. by the Collector
-    connection = sqlite3.connect(path)
+    connection = db_driver.connect(path, key=key, encrypted=encrypted)
     try:
         connection.execute("PRAGMA foreign_keys = ON")
     except BaseException:

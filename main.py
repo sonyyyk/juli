@@ -5,12 +5,12 @@ Startup order: config -> ensure_schema() -> tools -> monitoring/agent -> UI.
 
 import argparse
 import logging
-import sqlite3
 import subprocess
 import sys
 
 from app.agent.core import AgentCore, monitoring_context_message
 from app.config import get_collector_interval_seconds, get_db_path
+from app.core import db_driver
 from app.core.collector import collect_system_snapshot, run_collector
 from app.core.database import ensure_schema, get_schema_version
 from app.core.retention import apply_retention, plan_retention
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return args.handler(args)
-    except (RuntimeError, ValueError, OSError, sqlite3.Error, MemoryModelError,
+    except (RuntimeError, ValueError, OSError, *db_driver.ERRORS, MemoryModelError,
             subprocess.TimeoutExpired) as exc:
         print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

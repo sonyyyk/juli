@@ -11,7 +11,8 @@ everything. With a value >= 1:
 Only ``system_snapshots`` rows and backup files are ever deleted: the memory tables
 are not touched. ``plan_retention`` reads the database read-only (``mode=ro``) and is
 what ``main.py maintenance --dry-run`` shows; ``apply_retention`` deletes, with
-``secure_delete`` so the deleted rows are overwritten in the file.
+``secure_delete`` so the deleted rows are overwritten in the file. Both open the
+database through ``app.core.db_driver``, so they work with an encrypted one.
 """
 
 from dataclasses import dataclass, field
@@ -19,9 +20,9 @@ from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
 import sqlite3
-from urllib.parse import quote
 
 from app.config import get_backup_keep, get_db_path, get_snapshot_retention_days
+from app.core import db_driver
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ def plan_retention(
     if days >= 1:
         moment = (now or datetime.now(timezone.utc)) - timedelta(days=days)
         cutoff = moment.astimezone(timezone.utc).isoformat(timespec="microseconds")
-    connection = sqlite3.connect(f"file:{quote(str(database.resolve()))}?mode=ro", uri=True)
+    connection = db_driver.connect(database, read_only=True)
     try:
         total = old = referenced = 0
         if _has_table(connection, "system_snapshots"):
