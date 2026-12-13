@@ -5,6 +5,10 @@ from unittest.mock import patch
 
 from app.monitoring.history_reader import load_recent_snapshots
 
+from conftest import BOTH_DB_MODES
+
+pytestmark = BOTH_DB_MODES
+
 
 class TestHistoryReader(unittest.TestCase):
 

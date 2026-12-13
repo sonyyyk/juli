@@ -7,7 +7,9 @@ from app.memory.diagnostics import run_read_check
 from app.memory.errors import ActorNotAllowed, InvalidTransition, InvariantViolation
 from app.tools import registry
 
-from conftest import disk_check, investigating_incident
+from conftest import BOTH_DB_MODES, disk_check, investigating_incident
+
+pytestmark = BOTH_DB_MODES
 
 MEMORY_TABLES = ("incidents", "observations", "hypotheses", "diagnostic_actions", "tool_results",
                  "evidence", "memory_relations", "knowledge", "memory_events")

@@ -8,7 +8,9 @@ from app.memory import MemoryRepository
 from app.memory import incident_cli
 from app.memory.host_context import collect_host_context
 
-from conftest import StepClock
+from conftest import BOTH_DB_MODES, StepClock
+
+pytestmark = BOTH_DB_MODES
 
 HOST = {"hostname": "testbox", "os": "Ubuntu 24.04.3 LTS", "kernel": "7.0.0-42-generic",
         "architecture": "x86_64", "python": "3.12.3", "juli_version": __version__,

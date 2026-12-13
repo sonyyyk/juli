@@ -7,6 +7,10 @@ import pytest
 from app.core import collector, database
 from app.tools.system import state as system_state
 
+from conftest import BOTH_DB_MODES
+
+pytestmark = BOTH_DB_MODES
+
 
 @pytest.fixture
 def temporary_database(monkeypatch, tmp_path):

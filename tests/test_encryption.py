@@ -415,16 +415,33 @@ def test_guard_keeps_encryption_commands_away_from_the_real_database(keyring, mo
         db_driver.connect(REAL_DB_PATH, read_only=True, encrypted=False)
 
 
-def test_application_code_opens_sqlite_only_through_the_driver():
+# Driver-specific names: a sqlite3 class used on a sqlcipher3 connection fails at run time
+# (sqlite3.Row on a sqlcipher3 cursor raised TypeError in the repository).
+_DRIVER_ONLY = re.compile(
+    r"sqlite3\.(connect|Row|Error|DatabaseError|IntegrityError|OperationalError|"
+    r"ProgrammingError|InterfaceError|NotSupportedError|Cursor)\b"
+    r"|isinstance\([^)]*sqlite3|import sqlcipher3|from sqlcipher3")
+# Deliberate: encryption.py proves that a new file is unreadable by plain SQLite.
+_ALLOWED = {("encryption.py", "sqlite3.connect(db_driver._target(path, read_only=True), uri=True)"),
+            ("encryption.py", "except sqlite3.DatabaseError:")}
+
+
+def test_application_code_uses_sqlite_only_through_the_driver():
     from app.config import PROJECT_ROOT
 
     offenders = []
     for path in list((PROJECT_ROOT / "app").rglob("*.py")) + [PROJECT_ROOT / "main.py"]:
         if path.name == "db_driver.py":
             continue
-        text = path.read_text(encoding="utf-8")
-        if "sqlite3.connect(" in text or "import sqlcipher3" in text:
-            if path.name == "encryption.py" and "sqlite3.connect(db_driver._target" in text:
-                continue  # proves a new file is unreadable without the key
-            offenders.append(path.relative_to(PROJECT_ROOT))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if _DRIVER_ONLY.search(line) and not any(
+                    path.name == name and fragment in line for name, fragment in _ALLOWED):
+                offenders.append(f"{path.relative_to(PROJECT_ROOT)}:{number}: {line.strip()}")
     assert offenders == []
+
+
+def test_the_static_check_catches_the_repository_bug():
+    assert _DRIVER_ONLY.search("            connection.row_factory = sqlite3.Row")
+    assert _DRIVER_ONLY.search("    except sqlite3.IntegrityError:")
+    assert _DRIVER_ONLY.search("isinstance(error, sqlite3.OperationalError)")
+    assert not _DRIVER_ONLY.search("def _open(self) -> sqlite3.Connection:")

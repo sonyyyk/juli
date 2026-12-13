@@ -2,10 +2,11 @@
 
 from datetime import date
 import shutil
-import sqlite3
 import subprocess
 
 import pytest
+
+from app.core import db_driver
 
 from app.memory.map.dot import title_html, to_dot
 from app.memory.map.graph import OBSERVATION_GROUP, build_graph, event_node_id
@@ -13,8 +14,10 @@ from app.memory.map.reader import (
     MemoryMapError, MemoryReader, connect_read_only, filter_incidents,
 )
 
-from conftest import hypothesis_in_testing, investigating_incident
+from conftest import BOTH_DB_MODES, hypothesis_in_testing, investigating_incident, raw_connect
 from map_helpers import build_demo, memory_rows
+
+pytestmark = BOTH_DB_MODES
 
 
 @pytest.fixture
@@ -32,7 +35,7 @@ def node(graph, kind):
 def test_the_reader_connection_cannot_write(demo, memory_db):
     connection = connect_read_only(memory_db)
     try:
-        with pytest.raises(sqlite3.OperationalError, match="readonly|read-only"):
+        with pytest.raises(db_driver.OPERATIONAL_ERRORS, match="readonly|read-only"):
             connection.execute("DELETE FROM incidents")
     finally:
         connection.close()
@@ -58,12 +61,12 @@ def test_missing_database_is_not_created(tmp_path):
 
 def test_old_schema_is_reported_not_migrated(tmp_path):
     path = tmp_path / "old.db"
-    connection = sqlite3.connect(path)
+    connection = raw_connect(path)
     connection.execute("PRAGMA user_version = 1")
     connection.close()
     with pytest.raises(MemoryMapError, match="schema version 2, found 1"):
         MemoryReader(path).incident_summaries()
-    connection = sqlite3.connect(path)
+    connection = raw_connect(path)
     assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
     connection.close()
 

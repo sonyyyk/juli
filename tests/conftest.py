@@ -11,8 +11,40 @@ class RealDatabaseAccess(AssertionError):
     """Raised when a test is about to open the real project database."""
 
 
+@pytest.fixture
+def db_mode(request):
+    """'plain' by default. A module runs in both modes with
+    ``pytestmark = BOTH_DB_MODES``; 'encrypted' is skipped without sqlcipher3."""
+    return getattr(request, "param", "plain")
+
+
+BOTH_DB_MODES = pytest.mark.parametrize("db_mode", ["plain", "encrypted"], indirect=True)
+
+
+class _TestKeyring:
+    """In encrypted mode: a key for every database path, made on first use."""
+
+    def __init__(self):
+        self.keys = {}
+
+    def load(self, path):
+        import secrets
+
+        return self.keys.setdefault(str(Path(path).resolve()), secrets.token_hex(32))
+
+    def store(self, path, key):
+        self.keys[str(Path(path).resolve())] = key
+
+
+def raw_connect(path):
+    """A plain connection to a test database in the current mode (no pragmas)."""
+    from app.core import db_driver
+
+    return db_driver.connect(path)
+
+
 @pytest.fixture(autouse=True)
-def _temporary_database_only(tmp_path_factory):
+def _temporary_database_only(tmp_path_factory, db_mode):
     """Every test works with a temporary database; touching data/juli.db fails it.
 
     The guard uses its own MonkeyPatch, so a test's ``monkeypatch.undo()``
@@ -55,6 +87,19 @@ def _temporary_database_only(tmp_path_factory):
         return original_connect(path, *args, **kwargs)
 
     guard.setattr(db_driver, "connect", guarded_connect)
+
+    if db_mode == "encrypted":
+        if not db_driver.sqlcipher_available():
+            guard.undo()
+            pytest.skip("sqlcipher3 is not installed")
+        from app.core import keystore
+
+        test_keyring = _TestKeyring()
+        guard.setenv("JULI_DB_ENCRYPTION", "on")
+        guard.setattr(keystore, "load_key", test_keyring.load)
+        guard.setattr(keystore, "store_key", test_keyring.store)
+    else:
+        guard.delenv("JULI_DB_ENCRYPTION", raising=False)
     try:
         yield default
     finally:

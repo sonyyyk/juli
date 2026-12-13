@@ -31,10 +31,16 @@ except ImportError:  # pragma: no cover - depends on the environment
 SQLITE_HEADER = b"SQLite format 3\x00"
 _KEY_PATTERN = re.compile(r"[0-9a-f]{64}")
 
-# Errors of both drivers: catch these instead of sqlite3.Error.
-ERRORS: tuple[type[BaseException], ...] = (sqlite3.Error,) + (
-    (sqlcipher.Error,) if sqlcipher is not None else ()
-)
+def _both(name: str) -> tuple[type[BaseException], ...]:
+    return (getattr(sqlite3, name),) + (
+        (getattr(sqlcipher, name),) if sqlcipher is not None else ())
+
+
+# Exceptions of both drivers: catch these, never the sqlite3 classes alone.
+ERRORS = _both("Error")
+DATABASE_ERRORS = _both("DatabaseError")
+INTEGRITY_ERRORS = _both("IntegrityError")
+OPERATIONAL_ERRORS = _both("OperationalError")
 
 
 class DatabaseAccessError(RuntimeError):

@@ -233,6 +233,10 @@ def test_schema_rejects_a_verified_causal_relation_without_basis(db_path):
 
 @pytest.mark.skipif(not REAL_DB.is_file(), reason="data/juli.db is not present on this machine")
 def test_copy_of_the_real_database_migrates_and_the_original_is_untouched(tmp_path, monkeypatch):
+    from app.core import db_driver
+
+    if db_driver.file_state(REAL_DB) == "encrypted":
+        pytest.skip("data/juli.db is encrypted; tests never use the real key")
     digest_before = sha256(REAL_DB)
     source = sqlite3.connect(f"file:{REAL_DB}?mode=ro", uri=True)
     try:

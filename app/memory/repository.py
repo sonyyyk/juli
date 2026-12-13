@@ -19,6 +19,7 @@ import json
 import sqlite3
 from typing import Any
 
+from app.core import db_driver
 from app.core.database import get_connection
 from app.memory.errors import ActorNotAllowed, InvalidTransition, InvariantViolation, NotFound
 from app.memory.hypothesis_rules import Decision, LinkedEvidence, decide
@@ -1122,7 +1123,7 @@ class MemoryRepository:
     def _open(self) -> sqlite3.Connection:
         connection = self._connect()
         try:
-            connection.row_factory = sqlite3.Row
+            connection.row_factory = db_driver.row_factory(connection)
             connection.isolation_level = None
             if connection.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
                 raise RuntimeError("memory connections must enforce foreign keys")

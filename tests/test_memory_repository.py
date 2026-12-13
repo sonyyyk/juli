@@ -1,10 +1,11 @@
 """Repository behaviour: create, read, transitions, references, tool results (M1)."""
 
-import sqlite3
 
 import pytest
 
-from conftest import SUCCESS, disk_check, hypothesis_in_testing, investigating_incident
+from conftest import (
+    BOTH_DB_MODES, SUCCESS, disk_check, hypothesis_in_testing, investigating_incident, raw_connect,
+)
 
 from app.core import database
 from app.memory import (
@@ -16,9 +17,11 @@ from app.memory import (
 )
 from app.memory import repository as repository_module
 
+pytestmark = BOTH_DB_MODES
+
 
 def add_snapshot(path):
-    connection = sqlite3.connect(path)
+    connection = raw_connect(path)
     try:
         cursor = connection.execute(
             "INSERT INTO system_snapshots (timestamp, cpu_usage, memory_usage, disk_usage) "
@@ -33,8 +36,8 @@ def add_snapshot(path):
 def test_repository_refuses_a_database_without_the_memory_schema(tmp_path, monkeypatch):
     path = tmp_path / "juli.db"
     monkeypatch.setenv("JULI_DB_PATH", str(path))
-    database.MIGRATIONS[0][1](sqlite3.connect(path))
-    sqlite3.connect(path).execute("PRAGMA user_version = 1")
+    database.MIGRATIONS[0][1](raw_connect(path))
+    raw_connect(path).execute("PRAGMA user_version = 1")
 
     with pytest.raises(RuntimeError, match="schema version 2"):
         MemoryRepository().list_incidents()

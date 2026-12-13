@@ -9,6 +9,10 @@ from app.memory import map_cli
 
 from map_helpers import build_demo, memory_rows
 
+from conftest import BOTH_DB_MODES
+
+pytestmark = BOTH_DB_MODES
+
 
 @pytest.fixture
 def demo(memory_db, monkeypatch):

@@ -84,8 +84,15 @@ def test_reading_the_real_file_directly_is_still_possible(_temporary_database_on
     """Only JULI's database path is guarded; a test may still read a copy source read-only."""
     if not REAL_DB_PATH.exists():
         pytest.skip("data/juli.db is not present on this machine")
+    from app.core import db_driver
+
     connection = sqlite3.connect(f"file:{REAL_DB_PATH}?mode=ro", uri=True)
     try:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] >= 0
+        if db_driver.file_state(REAL_DB_PATH) == "encrypted":
+            # Tests never use the real key; without it the file must stay unreadable.
+            with pytest.raises(sqlite3.DatabaseError):
+                connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        else:
+            assert connection.execute("PRAGMA user_version").fetchone()[0] >= 0
     finally:
         connection.close()

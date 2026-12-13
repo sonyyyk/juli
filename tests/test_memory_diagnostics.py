@@ -16,7 +16,9 @@ from app.memory.repository import MemoryRepository
 from app.memory.sanitize import Sanitizer
 from app.tools import registry
 
-from conftest import StepClock, hypothesis_in_testing, investigating_incident
+from conftest import BOTH_DB_MODES, StepClock, hypothesis_in_testing, investigating_incident
+
+pytestmark = BOTH_DB_MODES
 
 MEMORY_TABLES = ("incidents", "observations", "hypotheses", "diagnostic_actions", "tool_results",
                  "evidence", "memory_relations", "knowledge", "memory_events")

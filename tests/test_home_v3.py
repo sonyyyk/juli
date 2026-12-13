@@ -19,6 +19,10 @@ from app.ui.vitals import Vitals
 
 from map_helpers import build_demo
 
+from conftest import BOTH_DB_MODES
+
+pytestmark = BOTH_DB_MODES
+
 TEXT_RATIO, LINE_RATIO = 4.5, 3.0
 DAY = "2026-12-08T12:00:00+00:00"
 

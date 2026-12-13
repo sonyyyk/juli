@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 import json
 import math
 import re
-import sqlite3
 from typing import Any
 
 from app.memory.ids import has_prefix
@@ -138,7 +137,7 @@ class _Record:
     JSON_FIELDS: tuple[str, ...] = ()
 
     @classmethod
-    def from_row(cls, row: sqlite3.Row):
+    def from_row(cls, row):  # a sqlite3 or sqlcipher3 Row (app.core.db_driver)
         values = {}
         for item in fields(cls):  # type: ignore[arg-type]
             value = row[item.name]
