@@ -12,7 +12,7 @@ export as a figure.
 JULI is a research prototype that accompanies the article *“Memory Mechanisms in
 LLM-Based Agents: Retrieval, Reconstruction, and Long-Term Reasoning.”*
 
-![Memory Map: one incident as a graph of observations, hypotheses, checks and evidence](docs/figures/ui/memory_page.png)
+![Memory page: one incident as a graph of observations, hypotheses, checks and evidence](docs/figures/ui/memory_map_page.png)
 
 ## Principles
 
@@ -30,9 +30,15 @@ LLM-Based Agents: Retrieval, Reconstruction, and Long-Term Reasoning.”*
 
 ## Screenshots
 
-| Dashboard | Desktop start page |
+| Home: chat and memory graph | Home: an open incident |
 |---|---|
-| ![Dashboard with CPU, RAM and disk usage and the chat panel](docs/figures/ui/dashboard_page.png) | ![Start page of the desktop app with the JULI flower](docs/figures/ui/start_page.png) |
+| ![Home page: the chat panel on the left, the memory graph with hypothesis cards and the strip of values on the right](docs/figures/ui/home_page.png) | ![Home page with an open incident: its status and read-only chronology](docs/figures/ui/home_case_page.png) |
+
+| Monitoring | Desktop start page |
+|---|---|
+| ![Monitoring page: the horizon and five isometric components with live values](docs/figures/ui/monitoring_page.png) | ![Last frame of the desktop start animation: the J mark with the honey dot](docs/figures/ui/start_page_j.png) |
+
+Screenshots of 2026-12-13, taken from a copy of a local database.
 
 ## Status
 
@@ -40,13 +46,13 @@ The memory layer, the main research subject, is specified in
 [`docs/MEMORY_DATA_MODEL_v1.md`](docs/MEMORY_DATA_MODEL_v1.md) and is at step
 **M4.1 of M7**: incidents, observations, read checks, hypotheses, evidence links
 and automatic hypothesis status rules work. JULI's chat does not use or write
-memory yet.
+memory yet; the next step, **M5 (Incident Chat)**, is not ready.
 
 | | What |
 |---|---|
-| **Done** | 8 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · Memory Map (read-only board, Replay, figure export) · desktop app · `JULI_*` configuration · schema migrations with automatic backup |
-| **Partial** | Tool layer: 2 of 7 planned categories (System, Processes); Services, Network, Containers, Filesystem and Logs have no tools yet · Monitoring: no baseline detection, USE Method or Four Golden Signals; PSI is read live, not stored · Chat sees the monitoring context only; the model cannot call tools |
-| **Not yet** | Automatic anomaly → incident transition · memory steps M5–M7: Incident Chat, consolidation into knowledge, retrieval · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner |
+| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup |
+| **Partial** | Tool layer: 3 of 7 planned categories (System, Processes, Network); Services, Containers, Filesystem and Logs have no tools yet · Monitoring: no baseline detection, USE Method or Four Golden Signals; PSI is read live, not stored · Chat sees the monitoring context only; the model cannot call tools |
+| **Not yet** | Memory steps M5–M7: Incident Chat (next step), consolidation into knowledge, retrieval · automatic anomaly → incident transition · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner · the Settings page (the gear in the header is a placeholder) |
 
 ## How the memory works
 
@@ -88,17 +94,20 @@ Requirements:
 - Graphviz (`sudo apt install graphviz`), only to export graphs as SVG / PNG.
 
 ```bash
-git clone git@github.com:sonyyyk/juli.git
-cd juli
+git clone git@github.com:sonyyyk/juli.git ~/projects/juli   # the systemd unit expects this path
+cd ~/projects/juli
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt   # runtime + pytest (runtime only: requirements.txt)
 .venv/bin/python main.py init-db                # create or migrate data/juli.db (safe to repeat)
 
 ollama pull qwen3.5:4b                          # the default model, for the chat
 
-.venv/bin/python main.py collect                # snapshots every 10 s (Ctrl+C to stop) ...
-.venv/bin/python -m streamlit run app/dashboard.py   # ... and the dashboard, from the repo root
+.venv/bin/python main.py collect                # snapshots every 10 s (Ctrl+C to stop),
+                                                # or install the systemd timer (below) instead
+.venv/bin/python -m streamlit run app/dashboard.py   # the dashboard, from the repo root
 ```
+
+For a window instead of a browser tab, see [Desktop app](#desktop-app).
 
 Run Streamlit as `python -m streamlit` from the repository root: the plain
 `streamlit` executable does not find the `app` package, and the theme in
@@ -106,7 +115,32 @@ Run Streamlit as `python -m streamlit` from the repository root: the plain
 
 ## Usage
 
-### Monitoring and chat
+### Dashboard
+
+`app/dashboard.py` is a router: the JULI header (the J mark, **Головна ·
+Моніторинг · Пам'ять** and a settings gear that is not active yet) is drawn on
+every page. The interface text is in Ukrainian.
+
+- **Home (Головна).** On the left, a panel with a switch **«Розмова |
+  Інциденти N»**:
+  - *Розмова* is the ordinary JULI chat over the monitoring context. It never
+    writes to memory.
+  - *Інциденти* lists the open incidents. **«+ Відкрити новий інцидент»** opens
+    one (the only write on this page, the same as `incident open`). An incident
+    shows its status and chronology, read-only; chat inside an incident comes
+    with M5.
+
+  On the right, the memory graph: hypothesis cards from memory around the J mark
+  (✓ supported, ✗ refuted), and a strip of current CPU, memory, disk and network
+  values. The page refreshes every 10 s, only while it is visible.
+- **Monitoring (Моніторинг).** A dark horizon and five live isometric
+  components (CPU, memory, disk, network, JULI's memory), the current state in
+  one sentence, and the recent values and PSI below. It refreshes every 10 s;
+  nothing is drawn for a value that is not known. `JULI_REDUCE_MOTION=1` turns
+  the motion off.
+- **Memory (Пам'ять).** The Memory Map, see [below](#memory-map).
+
+### Monitoring and chat in the terminal
 
 ```bash
 .venv/bin/python main.py collect [--interval 5 | --once]   # snapshot Collector
@@ -127,7 +161,8 @@ times slower in local tests. Set `JULI_OLLAMA_THINK=true` to turn reasoning on.
 
 The timer runs `collect --once` every 10 s while you are logged in. Linger is
 not enabled, so nothing is collected after logout or during suspend; the
-analysis reports such gaps.
+analysis reports such gaps. The unit runs JULI from `~/projects/juli`; edit
+`WorkingDirectory` and `ExecStart` if your clone is elsewhere.
 
 ```bash
 cp deploy/systemd/juli-collector.{service,timer} ~/.config/systemd/user/
@@ -196,8 +231,8 @@ A tool `error` fails the check (exit code 1) and is not evidence.
 
 ### Memory Map
 
-The **memory** page of the dashboard is a read-only board of JULI's memory. It
-opens the database with `mode=ro` and never writes, migrates or creates it.
+The **Пам'ять** page is a read-only board of JULI's memory. It opens the
+database with `mode=ro` and never writes, migrates or creates it.
 
 - **Incident list** with search (title, symptom, hypotheses, evidence) and
   filters (status, period, has refuted, has conflicting evidence, tool). Each
@@ -206,7 +241,7 @@ opens the database with `mode=ro` and never writes, migrates or creates it.
   (always with ✓ ? ✗), checks, results, evidence, and `supports` / `contradicts`
   links with their reasons. It also shows who made each step: you, JULI's code
   or the model (in italics). The layout is vertical (larger) or horizontal (as
-  in the paper).
+  in the paper); the graph language is Ukrainian or English.
 - **Replay:** a slider over the journal; the graph shows each moment with the
   statuses of that moment.
 - **Details** (every record and the journal) and **hypothesis search** across
@@ -235,19 +270,31 @@ deploy/desktop/install.sh                           # menu entry for this user, 
 deploy/desktop/uninstall.sh                         # remove the menu entry
 ```
 
-The icon is one file, `assets/icons/juli.svg`, used by the window, the menu
-entry, the favicon and the dashboard logo. The start page plays
-`assets/icons/juli-anim.svg` once (about 2 s). Logs:
-`~/.local/state/juli/desktop.log`.
+The icon is the J mark. The source files are in `docs/design/brand/`;
+`assets/icons/` holds the copies the app uses:
 
-### Colours
+- `juli.svg` — the mark: the window, the menu entry and the header logo;
+- `juli-small.svg` — the small mark for 16–32 px and the favicon;
+- `juli-alert.svg` — the header logo while an anomaly is active;
+- `juli-start-anim.html` — the start page: the honey dot rolls along the mark
+  once, then the page fades into the dashboard;
+- `png/` — PNG sizes made by `deploy/desktop/render_icons.py`.
 
-All colours come from one place, [`app/palette.py`](app/palette.py): eight
-colours, every text pair checked for WCAG contrast (≥ 4.5:1) by the tests. The
-Streamlit theme `.streamlit/config.toml` mirrors it. Hypothesis statuses look
-the same everywhere, always with their mark: supported ✓ `#3B5443`, testing ?
-`#CACF85`, refuted ✗ `#280003`. Details:
-[`docs/ui_palette_report.md`](docs/ui_palette_report.md).
+Logs: `~/.local/state/juli/desktop.log`.
+
+### Brand and colours
+
+All colours come from one place, [`app/palette.py`](app/palette.py): the ten
+brand colours of 2026-12-09, with the honey gold `#F0C844` (the one accent) and
+`#D9AC2A`. Every text pair is checked for WCAG contrast (≥ 4.5:1) by the tests,
+and the Streamlit theme `.streamlit/config.toml` mirrors the palette.
+Hypothesis statuses look the same everywhere, always with their mark: supported
+✓ `#3B5443`, testing ? `#F0C844`, refuted ✗ `#2E2622` (the brand has no red).
+
+Fonts are local files in `app/static/fonts/` (OFL): Unbounded for headings, IBM
+Plex Sans for text; the base text size is 17 px. Details:
+[`docs/brand_report.md`](docs/brand_report.md),
+[`docs/design_honey_report.md`](docs/design_honey_report.md).
 
 ## Configuration
 
@@ -260,6 +307,7 @@ an error that names the variable.
 | `JULI_COLLECTOR_INTERVAL_SECONDS` | `10` | Collector interval; also sets the freshness limit (3 ×) |
 | `JULI_RECENT_WINDOW_MINUTES` | `15` | Length of the "recent" monitoring window |
 | `JULI_MONITORING_CONTEXT_MAX_CHARS` | `4000` | Size limit of the monitoring context for the model |
+| `JULI_REDUCE_MOTION` | `false` | Show the dashboard without motion: `1/0`, `true/false`, `yes/no`, `on/off` |
 | `JULI_OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama URL |
 | `JULI_OLLAMA_MODEL` | `qwen3.5:4b` | Ollama model |
 | `JULI_OLLAMA_TIMEOUT_SECONDS` | `120` | Request timeout |
@@ -281,7 +329,7 @@ JULI_DB_PATH=/tmp/juli-test.db .venv/bin/python main.py collect --interval 5
 ```
 
 Run from the repository root. Tests use temporary databases and never modify
-`data/juli.db`.
+`data/juli.db`. State on 2026-12-13: 967 tests pass (plus 47 subtests).
 
 ## Project layout
 
@@ -293,12 +341,17 @@ app/tools/               read-only tools and the tool registry
 app/models/              Observation model
 app/monitoring/          history reader, anomalies, temporal analysis, PSI, significance, analysis
 app/agent/, app/llm/     Agent Core, Context Builder, Ollama provider
-app/memory/              memory model: models, transitions, repository, rules, incident CLI, sanitizing
+app/memory/              memory model: models, transitions, repository, rules, incident CLI, sanitizing;
+                         home_view.py shapes incidents and cards for the Home page
 app/memory/map/          Memory Map: read-only reader, graph, DOT, styles, UI-free views
-app/dashboard.py         Streamlit dashboard; app/views/memory.py is the Memory Map page
+app/dashboard.py         Streamlit router of the pages
+app/views/               the pages: home.py, monitoring.py, memory.py (Memory Map)
+app/ui/                  page parts: frame (header), live (shared monitoring reading),
+                         home_graph (memory graph component), iso (isometric monitoring), vitals, headline
 app/palette.py           the colour palette; app/streamlit_style.py applies it to Streamlit
+app/static/fonts/        Unbounded and IBM Plex Sans (OFL)
 app/desktop/             desktop app: dashboard server (no GUI) and the pywebview window
-assets/icons/            the icon and its start-page animation
+assets/icons/            the J mark, its small and alert versions, the start animation, PNG sizes
 deploy/                  systemd user timer and the desktop menu entry
 dataset_collection/      standalone dataset collection, sanitization and validation scripts
 tests/                   pytest suite
@@ -310,16 +363,39 @@ docs/                    specification, plans and reports (mostly in Ukrainian),
 - [`docs/MEMORY_DATA_MODEL_v1.md`](docs/MEMORY_DATA_MODEL_v1.md) — the memory
   specification (section 9 overrides sections 1–4).
 - `docs/memory_m*_plan.md` / `docs/memory_m*_report.md` — the memory steps,
-  one plan and one report each.
+  one plan and one report each; the latest is
+  [`docs/memory_m4_1_report.md`](docs/memory_m4_1_report.md).
+- [`docs/STATUS_2026-12-08.md`](docs/STATUS_2026-12-08.md) — a full state
+  report of 2026-12-08.
+- [`docs/home_v3_report.md`](docs/home_v3_report.md) — the Home page and the
+  header; [`docs/monitoring_iso_plan.md`](docs/monitoring_iso_plan.md) — the
+  isometric Monitoring page.
+- [`docs/brand_report.md`](docs/brand_report.md),
+  [`docs/design_honey_report.md`](docs/design_honey_report.md) — the brand,
+  the J mark and the honey palette.
 - [`docs/memory_map_report.md`](docs/memory_map_report.md),
   [`docs/desktop_app_report.md`](docs/desktop_app_report.md),
-  [`docs/collector_service_report.md`](docs/collector_service_report.md),
-  [`docs/ui_palette_report.md`](docs/ui_palette_report.md).
+  [`docs/collector_service_report.md`](docs/collector_service_report.md).
 - [`docs/STAGE_0_STABILIZATION.md`](docs/STAGE_0_STABILIZATION.md) — the
   stabilization stage (closed).
 - [`docs/BACKLOG.md`](docs/BACKLOG.md) — what is planned next.
+
+History (superseded, kept for reference):
+[`docs/ui_palette_report.md`](docs/ui_palette_report.md) (the earlier palette),
+[`docs/JULI_UI_spec_v2_living_bloom.md`](docs/JULI_UI_spec_v2_living_bloom.md)
+(the earlier UI with the flower).
+
+## Paper snapshot
+
+The article describes the code at commit
+[`875b225`](https://github.com/sonyyyk/juli/commit/875b225) (2026-11-07). The
+code has changed since then; this README describes the current `main`.
 
 ## Data
 
 `data/*.db` and database backups are not tracked by git. Migrating an existing
 database first makes a backup: `<db>.backup-YYYYMMDD-v<old version>`.
+
+## License
+
+License: not yet chosen.
