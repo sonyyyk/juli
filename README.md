@@ -304,6 +304,7 @@ an error that names the variable.
 | Variable | Default | Meaning |
 |---|---|---|
 | `JULI_DB_PATH` | `<repo>/data/juli.db` | SQLite database; a relative path is resolved against the current directory |
+| `JULI_DB_ENCRYPTION` | `off` | `on`: the database is encrypted with SQLCipher, the key comes from the system keyring (see Data and privacy) |
 | `JULI_COLLECTOR_INTERVAL_SECONDS` | `10` | Collector interval; also sets the freshness limit (3 ×) |
 | `JULI_RECENT_WINDOW_MINUTES` | `15` | Length of the "recent" monitoring window |
 | `JULI_MONITORING_CONTEXT_MAX_CHARS` | `4000` | Size limit of the monitoring context for the model |
@@ -331,7 +332,7 @@ JULI_DB_PATH=/tmp/juli-test.db .venv/bin/python main.py collect --interval 5
 ```
 
 Run from the repository root. Tests use temporary databases and never modify
-`data/juli.db`. State on 2026-12-13: 967 tests pass (plus 47 subtests).
+`data/juli.db`. State on 2026-12-13: 1043 tests pass (plus 47 subtests); the SQLCipher tests are skipped without `sqlcipher3`.
 
 ## Project layout
 
@@ -339,7 +340,9 @@ Run from the repository root. Tests use temporary databases and never modify
 main.py                  CLI entry point
 app/config.py            JULI_* configuration
 app/core/                database schema, migrations, Collector; files.py (file permissions),
-                         retention.py (snapshot and backup retention)
+                         retention.py (snapshot and backup retention); db_driver.py (the one
+                         way to open the database, plain or SQLCipher), keystore.py (key in
+                         the keyring), encryption.py + db_cli.py (main.py db ...)
 app/tools/               read-only tools and the tool registry
 app/models/              Observation model
 app/monitoring/          history reader, anomalies, temporal analysis, PSI, significance, analysis
@@ -433,8 +436,45 @@ JULI_SNAPSHOT_RETENTION_DAYS=30 JULI_BACKUP_KEEP=3 .venv/bin/python main.py main
 not installed by default and keep everything as shipped (values `0`): turn the
 timer and values above `0` on only deliberately.
 
-**Not yet.** The database is not encrypted; encryption (SQLCipher) is planned.
-Until then it is as safe as your account and your disk.
+**Encryption.** The disk of this laptop is not encrypted, so the database can be
+encrypted with SQLCipher (`sqlcipher3-binary`, in `requirements.txt`). It protects
+the file against a stolen laptop or a copied file, not against a program already
+running in your session.
+
+- *Turn on:* `main.py db encrypt` (stop the Collector first; `--dry-run` only
+  checks). It makes a verified backup, writes an encrypted copy, checks it by
+  content (schema version, `integrity_check`, rows of every table), stores the key
+  and then swaps the files. Then set `JULI_DB_ENCRYPTION=on` for every JULI process,
+  e.g. in `~/.config/environment.d/juli.conf`. With `on`, JULI refuses a plaintext
+  database and never creates one without the key; with `off`, it refuses an
+  encrypted one.
+- *The key* is a random 256-bit key, stored in the GNOME keyring (Secret Service,
+  through `secret-tool`: `sudo apt install libsecret-tools`) under
+  `application=juli-database` and the database's absolute path. The login keyring
+  is locked with your login password, so the protection is as strong as that
+  password. JULI never writes the key to a file, a log or the environment, and it
+  asks the keyring on every connection. If the keyring is locked or missing, JULI
+  stops with an error and the Collector skips its run.
+- *Recovery key:* `db encrypt` shows it once. Write it down on paper or in a
+  password manager, not in a file on this laptop.
+- *Lost keyring* (new account, reinstall, moved database): `main.py db
+  restore-key` asks for the recovery key without echo, checks that it opens the
+  database and stores it. **Without the key the data cannot be recovered.**
+- *Turn off:* `main.py db decrypt`, then `JULI_DB_ENCRYPTION=off`. The key stays
+  in the keyring.
+- *Copies:* a migration backup of an encrypted database is encrypted with the same
+  key. `main.py db status` shows the state (never the key) and how many
+  unencrypted database files are in the data folder.
+
+**Old plaintext copies stay until you decide.** JULI deletes nothing here. After
+encryption the original is kept as `juli.db.plaintext-YYYYMMDD` (mode 600), next to
+the older plaintext `juli.db.backup-*` files. While any of them exists, encryption
+does not protect against theft. `main.py db encrypt-backups` writes a verified
+encrypted `<copy>.enc` beside each of them and prints a command to remove the
+plaintext ones; whether and when to run it is your decision. On an unencrypted
+SSD, removed files may remain recoverable for a while; no command can guarantee
+the old blocks are gone. `.enc` copies of backups count as backups for
+`JULI_BACKUP_KEEP`.
 
 ## License
 
