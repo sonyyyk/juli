@@ -69,3 +69,54 @@ def test_search_rows_and_summary(demo):
     row = views.hypothesis_search_rows(hits)[0]
     assert (row["статус"], row["−"], row["інцидент"]) == ("✗ refuted", 1,
                                                           "CPU overloaded (run 2)")
+
+
+# --- Memory page v2 panels --------------------------------------------------------------------
+
+def test_count_chips_and_plural(demo):
+    _, _, records, _ = demo
+    assert views.count_chips(records) == [("6 спостережень", False), ("2 гіпотези", False),
+                                          ("1 перевірка", False), ("1 доказ", True),
+                                          ("22 події", False)]
+    assert [views.plural(n, "a", "b", "c") for n in (1, 2, 5, 11, 21, 22, 112)] == [
+        "a", "b", "c", "c", "a", "b", "c"]
+
+
+def test_short_names_badge_and_journal(demo):
+    data, _, records, graph = demo
+    names = views.short_names(graph)
+    assert names[data["yes"]] == "H1" and names[data["ollama"]] == "H2"
+    assert names[data["action"]] == "A1" and names[data["evidence"]] == "E1"
+    assert names[data["result"]] == "результат A1"
+    assert names[data["supports"]] == "E1 supports H1"
+    assert views.incident_badge(records, names) == "✓ resolved"
+
+    entries = views.journal_entries(records, names, len(records.events))
+    assert entries[0] == {"what": "справа → RESOLVED", "who": "користувач",
+                          "why": entries[0]["why"], "accent": False}
+    early = views.journal_entries(records, names, 2)
+    assert [entry["what"] for entry in early] == ["справа → INVESTIGATING", "справа · створено"]
+
+
+def test_node_details_follow_the_replay_step(demo):
+    data, _, records, graph = demo
+    names = views.short_names(graph)
+    final = views.node_details(graph, records, data["yes"], names)
+    assert final["head"] == "✓ H1 · SUPPORTED · origin user"
+    assert ("статус ставить", "правило") in final["rows"]
+    assert any(link["accent"] and "E1 підтримує H1" in link["text"] for link in final["links"])
+
+    step = next(index for index, event in enumerate(records.events, start=1)
+                if event.entity_id == data["yes"] and event.new_value == "testing")
+    early = views.node_details(build_graph(records, step), records, data["yes"], names)
+    assert early["head"].startswith("? H1 · TESTING") or "H1 · TESTING" in early["head"]
+    assert all("supported" not in value for _, value in early["rows"])
+
+
+def test_replay_marks_and_totals(demo):
+    _, reader, records, _ = demo
+    marks = views.replay_marks(records)
+    assert len(marks) == 22 and marks[-1][0] == 1.0
+    totals = views.memory_totals(reader.incident_summaries(), 0)
+    assert totals == {"cases": 1, "resolved": 1, "open": 0, "supported": 1, "refuted": 1,
+                      "knowledge": 0}

@@ -1,11 +1,15 @@
-"""The Streamlit page "memory" (Memory Map, D7) through ``streamlit.testing``."""
+"""The Streamlit page "memory" (Memory page v2: the rings of a case) through
+``streamlit.testing``."""
 
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from conftest import BOTH_DB_MODES, hypothesis_in_testing, investigating_incident
 from map_helpers import build_demo, memory_rows
+
+pytestmark = BOTH_DB_MODES
 
 PAGE = str(Path(__file__).resolve().parent.parent / "app" / "views" / "memory.py")
 
@@ -19,91 +23,159 @@ def page() -> AppTest:
     return AppTest.from_file(PAGE, default_timeout=30).run()
 
 
-def radio(app, label):
-    return next(item for item in app.sidebar.radio if item.label == label)
+def html(app) -> str:
+    return " ".join(item.proto.body for item in app.get("html"))
 
 
-def charts(app):
-    return [element.proto.spec for element in app.get("graphviz_chart")]
+def button(app, key_part: str):
+    return next(item for item in app.button if key_part in (item.key or ""))
 
 
-def test_page_lists_opens_and_draws_the_incident(demo):
+def rings_tree(app) -> str:
+    """The SVG tree sent to the ring component, as text."""
+    return " ".join(str(item.proto) for item in app.get("bidi_component")) or " ".join(
+        str(item.proto) for item in app if "juli_memory_rings" in str(getattr(item, "proto", "")))
+
+
+def test_page_lists_opens_and_shows_the_case(demo):
     app = page()
 
     assert not app.exception
-    incidents = radio(app, "Інциденти")
-    assert incidents.options == ["CPU overloaded (run 2) · 07.11.2026 · :blue-badge[resolved] · "
-                                 ":green-badge[✓1] :red-badge[✗1] :yellow-badge[?0]"]
-    assert incidents.value == demo["incident"]
-    assert app.title[0].value == "CPU overloaded (run 2)"
-    assert [tab.label for tab in app.tabs] == ["Граф", "Replay", "Деталі"]
-    graph = charts(app)[0]
-    assert "rankdir=TB" in graph and 'shape="hexagon"' in graph and 'shape="note"' in graph
-    assert "Спостереження (6)" in graph
-    assert any("хто зробив крок" in item.value for item in app.markdown)
+    case = button(app, demo["incident"])
+    assert case.key.startswith("mr-case-on-resolved-")
+    assert "CPU overloaded (run 2)" in case.label and "✓1 ✗1" in case.label
+    text = html(app)
+    assert "CPU overloaded (run 2)" in text and "✓ resolved" in text
+    for chip in ("6 спостережень", "2 гіпотези", "1 перевірка", "1 доказ", "22 події"):
+        assert chip in text
+    # The cause (the supported hypothesis) is chosen at first: its details are shown.
+    assert "H1 · SUPPORTED · origin user" in text
+    assert "статус ставить: <b>правило</b>" in text
+    assert "E1 підтримує H1 · чому: All top-5 CPU processes are &#x27;yes&#x27;" in text
+    assert "Replay · крок 22 / 22" in text
 
 
-def test_layout_and_language_switches(demo):
+def test_modes_and_the_disabled_whole_memory(demo):
     app = page()
-    radio(app, "Розкладка графа").set_value("горизонтальна")
-    radio(app, "Мова графа").set_value("en")
-    app.run()
-
-    assert not app.exception
-    assert "rankdir=LR" in charts(app)[0] and "Hypothesis H1" in charts(app)[0]
-
-
-def test_filters_and_search(demo):
-    app = page()
-    app.sidebar.text_input[0].set_value("nothing like this").run()
-    assert not app.exception
-    assert any("Нічого не знайдено" in item.value for item in app.info)
-
-    app.sidebar.text_input[0].set_value("yes processes").run()
-    assert radio(app, "Інциденти").value == demo["incident"]
-    app.sidebar.checkbox[1].check().run()  # "є конфлікт доказів"
-    assert any("Нічого не знайдено" in item.value for item in app.info)
-
-
-def test_replay_shows_a_step(demo):
-    app = page()
-    app.slider[0].set_value(4).run()
-
-    assert not app.exception
-    assert any(item.value.startswith("**Крок 4/22**") for item in app.markdown)
-    assert "крок 4 з 22" in " ".join(item.value for item in app.markdown)
-    replay_graph = charts(app)[1]
-    # Steps 1-4: incident created, started, the first two observations.
-    assert "Спостереження (2)" in replay_graph and "Гіпотеза" not in replay_graph
-
-
-def test_details_list_every_observation_and_reason(demo):
-    app = page()
-
-    texts = " ".join(item.value for item in app.subheader)
-    assert "Спостереження (6)" in texts and "Журнал (22)" in texts
-    hypotheses = next(item.value for item in app.dataframe if "зв'язки" in item.value.columns)
-    assert "All top-5 CPU processes are 'yes'" in " ".join(hypotheses["зв'язки"])
-    observations = next(item.value for item in app.dataframe if "свіжість" in item.value.columns)
-    assert len(observations) == 6
-
-
-def test_hypothesis_search_mode(demo):
-    app = page()
-    radio(app, "Режим").set_value("Пошук гіпотез").run()
-    app.text_input[0].set_value("ollama").run()
+    whole = button(app, "mr-mode-off-all")
+    assert whole.disabled and "M6" in whole.label
+    button(app, "mr-mode-off-search").click().run()
+    app.text_input(key="hypothesis_query").set_value("ollama").run()
 
     assert not app.exception
     assert any("1 refuted, 0 supported, 0 open" in item.value for item in app.markdown)
     table = next(item.value for item in app.dataframe if "інцидент" in item.value.columns)
     assert table["інцидент"].tolist() == ["CPU overloaded (run 2)"]
+    next(item for item in app.button if item.label == "Відкрити").click().run()
+    assert app.session_state["mr_mode"] == "incident"
+    assert "CPU overloaded (run 2)" in html(app)
+
+
+def test_filters_of_the_incident_list(demo):
+    app = page()
+    app.text_input(key="query").set_value("nothing like this").run()
+    assert not app.exception and "Нічого не знайдено" in html(app)
+
+    app.text_input(key="query").set_value("yes processes").run()
+    assert button(app, demo["incident"])
+    app.checkbox(key="only_conflict").check().run()
+    assert "Нічого не знайдено" in html(app)
+    app.checkbox(key="only_conflict").uncheck().run()
+    app.selectbox(key="tool").set_value("list_top_processes").run()
+    assert button(app, demo["incident"])
+
+
+def test_choosing_a_node_shows_its_details(demo):
+    app = page()
+    app.session_state["mr_node"] = demo["ollama"]   # what the ring's "select" trigger sets
+    app.run()
+
+    assert not app.exception
+    text = html(app)
+    assert "H2 · REFUTED" in text and "CPU load is caused by Ollama inference" in text
+    assert "E1 суперечить H2 · чому: Ollama is not among the top-5" in text
+
+
+def test_replay_steps_back_and_forward(demo):
+    app = page()
+    assert button(app, "mr-step-forward").disabled  # at the last step
+    for _ in range(8):
+        button(app, "mr-step-back").click().run()
+
+    assert not app.exception
+    assert app.session_state["replay_step"] == 14
+    assert "Replay · крок 14 / 22" in html(app)
+    assert any(item.value.startswith("**Крок 14/22**") for item in app.caption)
+    # No cause yet at that step: the incident is chosen, with the status of that step.
+    assert "◐ справа · investigating" in html(app)
+    app.session_state["mr_node"] = demo["yes"]
+    app.run()
+    assert "H1 · TESTING" in html(app) and "SUPPORTED" not in html(app)
+    button(app, "mr-step-forward").click().run()
+    assert app.session_state["replay_step"] == 15
+
+
+def test_journal_shows_the_last_events_and_opens_the_tables(demo):
+    app = page()
+    assert "справа → RESOLVED" in html(app)
+    button(app, "mr-tables").click().run()
+
+    assert not app.exception
+    hypotheses = next(item.value for item in app.dataframe if "зв'язки" in item.value.columns)
+    assert "All top-5 CPU processes are 'yes'" in " ".join(hypotheses["зв'язки"])
+    observations = next(item.value for item in app.dataframe if "свіжість" in item.value.columns)
+    assert len(observations) == 6
+    assert "Журнал (22)" in html(app)
+
+
+def test_totals_and_what_to_check_next(demo, monkeypatch):
+    repo = demo["repo"]
+    incident = investigating_incident(repo)
+    hypothesis_in_testing(repo, incident.id, actor="user")
+    switched = []
+    monkeypatch.setattr("streamlit.switch_page", lambda target: switched.append(target))
+
+    app = page()
+
+    text = html(app)
+    assert "Disk almost full" in text and "гіпотез у testing: 1" in text
+    assert "1 розв&#x27;язано · 1 відкрито" in text or "1 розв'язано · 1 відкрито" in text
+    assert "з&#x27;являться в M6" in text or "з'являться в M6" in text
+    button(app, f"mr-go-{incident.id}").click().run()
+    assert switched == ["views/home.py"]
+    assert app.session_state["home_panel"] == "case"
+    assert app.session_state["home_case"] == incident.id
+
+
+def test_export_offers_dot_and_both_svg(demo):
+    app = page()
+    downloads = app.get("download_button")
+    names = [item.proto.label for item in downloads]
+    assert names == ["Граф .dot (Graphviz, як рисунок 2)", "Кільця .svg — темні",
+                     "Кільця .svg — «папір» (для друку)"]
+
+
+def test_language_and_filters_reach_the_graph(demo):
+    app = page()
+    app.segmented_control(key="lang").set_value("en").run()
+    app.segmented_control(key="links").set_value("evidential").run()
+    app.multiselect(key="kinds").set_value(["hypothesis", "evidence"]).run()
+
+    assert not app.exception
+    assert app.session_state["lang"] == "en"
+    assert app.session_state["links"] == "evidential"
 
 
 def test_page_reads_only(demo):
     before = memory_rows()
     app = page()
-    app.slider[0].set_value(10).run()
-    radio(app, "Режим").set_value("Пошук гіпотез").run()
+    button(app, "mr-step-back").click().run()
+    app.session_state["mr_node"] = demo["evidence"]
+    app.run()
+    button(app, "mr-tables").click().run()
+    button(app, "mr-mode-off-search").click().run()
+    app.text_input(key="hypothesis_query").set_value("cpu").run()
+    assert not app.exception
     assert memory_rows() == before
 
 

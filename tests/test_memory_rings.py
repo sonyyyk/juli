@@ -9,7 +9,7 @@ from app.memory.map.graph import Edge, MemoryGraph, Node, build_graph
 from app.memory.map.reader import MemoryReader
 from app.memory.map.rings import RADII, SCENE, CENTER, cause_chain, edge_id, layout
 
-from conftest import disk_check, investigating_incident
+from conftest import BOTH_DB_MODES, disk_check, investigating_incident
 from map_helpers import build_demo
 
 
@@ -196,6 +196,7 @@ def demo(memory_db, monkeypatch):
     return build_demo(monkeypatch)
 
 
+@BOTH_DB_MODES
 def test_case_002_cpu_lays_out_without_overlaps(demo):
     records = MemoryReader().incident_records(demo["incident"])
     full = build_graph(records)
@@ -212,6 +213,7 @@ def test_case_002_cpu_lays_out_without_overlaps(demo):
     assert demo["contradicts"] in {edge.id for edge in placed.edges}
 
 
+@BOTH_DB_MODES
 def test_case_001_disk_lays_out_without_overlaps(repo):
     incident = investigating_incident(repo)
     hypothesis = repo.propose_hypothesis(incident.id, "Journal logs fill the disk", actor="user")
@@ -230,6 +232,7 @@ def test_case_001_disk_lays_out_without_overlaps(repo):
 
 # --- Replay -----------------------------------------------------------------------------------
 
+@BOTH_DB_MODES
 def test_replay_keeps_positions_and_hides_the_future(demo):
     records = MemoryReader().incident_records(demo["incident"])
     full = build_graph(records)
@@ -244,6 +247,7 @@ def test_replay_keeps_positions_and_hides_the_future(demo):
             edge_id(edge) for edge in snapshot.edges}
 
 
+@BOTH_DB_MODES
 def test_a_single_early_observation_is_shown_by_the_group_card(demo):
     records = MemoryReader().incident_records(demo["incident"])
     full = build_graph(records)

@@ -31,6 +31,16 @@ family = "IBM Plex Sans"
 url = "app/static/fonts/IBMPlexSans-Medium.ttf"
 weight = 500
 
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/fonts/IBMPlexMono-Regular.ttf"   # HUD captions of the Memory page
+weight = 400
+
+[[theme.fontFaces]]
+family = "IBM Plex Mono"
+url = "app/static/fonts/IBMPlexMono-Medium.ttf"
+weight = 500
+
 [theme]
 base = "dark"
 font = "IBM Plex Sans"
@@ -62,7 +72,7 @@ blueTextColor = "#0E0909"           # 7.00:1
 chartCategoricalColors = ["#3B5443", "#2E2622", "#0E0909"]
 
 [theme.sidebar]
-# Only the Memory Map uses the sidebar (filters and the incident list).
+# No page uses the sidebar since the Memory page v2 (its filters are in the page).
 backgroundColor = "#221917"         # JULI_COLUMN (SURFACE2)
 textColor = "#D0F0BD"               # 13.84:1
 primaryColor = "#F0C844"            # LIVE, 11.71:1

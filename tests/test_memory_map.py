@@ -297,3 +297,16 @@ def test_dot_is_valid_graphviz(demo, memory_db, target, rankdir):
                                    timeout=30)
         assert completed.returncode == 0, completed.stderr.decode()
         assert completed.stderr == b""
+
+
+def test_cases_to_check_lists_open_cases_with_testing_or_pending(repo):
+    from app.memory.map.reader import MemoryReader
+
+    waiting = investigating_incident(repo)
+    hypothesis_in_testing(repo, waiting.id, actor="user")
+    quiet = repo.open_incident("Quiet case", "nothing to test yet", actor="user")
+    items = MemoryReader().cases_to_check()
+
+    assert [item.incident_id for item in items] == [waiting.id]
+    assert (items[0].testing, items[0].pending, items[0].status) == (1, 0, "investigating")
+    assert quiet.id not in {item.incident_id for item in items}

@@ -10,6 +10,7 @@ from app.memory.map.graph import build_graph
 from app.memory.map.reader import MemoryReader
 from app.ui import memory_rings
 
+from conftest import BOTH_DB_MODES
 from map_helpers import build_demo
 
 
@@ -45,6 +46,7 @@ def colours(tree) -> set[str]:
     return found
 
 
+@BOTH_DB_MODES
 def test_tree_names_the_case_and_every_card_is_a_button(demo):
     ids, records, full = demo
     tree = rings_scene.scene(full, rings.layout(full))
@@ -64,6 +66,7 @@ def test_tree_names_the_case_and_every_card_is_a_button(demo):
     assert "СУПЕРЕЧИТЬ" in words and "правило" in words
 
 
+@BOTH_DB_MODES
 def test_service_words_in_english(demo):
     _, _, full = demo
     words = texts(rings_scene.scene(full, rings.layout(full), lang="en"))
@@ -73,6 +76,7 @@ def test_service_words_in_english(demo):
     assert any("CPU load is caused by" in word for word in words)
 
 
+@BOTH_DB_MODES
 def test_the_cause_chain_is_drawn_gold_on_the_dark_theme(demo):
     ids, _, full = demo
     tree = rings_scene.scene(full, rings.layout(full))
@@ -84,6 +88,7 @@ def test_the_cause_chain_is_drawn_gold_on_the_dark_theme(demo):
     assert "chain" not in nodes_of(tree)[ids["ollama"]]["attrs"]["class"]
 
 
+@BOTH_DB_MODES
 def test_selected_node_and_replay_highlight(demo):
     ids, records, full = demo
     tree = rings_scene.scene(full, rings.layout(full), selected=ids["yes"])
@@ -98,6 +103,7 @@ def test_selected_node_and_replay_highlight(demo):
     assert current == [rings.layout(snapshot, full).alias.get(event.entity_id, event.entity_id)]
 
 
+@BOTH_DB_MODES
 def test_filters_hide_node_types_and_link_classes(demo):
     ids, _, full = demo
     placed = rings.layout(full)
@@ -111,6 +117,7 @@ def test_filters_hide_node_types_and_link_classes(demo):
     assert "ПІДТРИМУЄ" not in texts(tree)
 
 
+@BOTH_DB_MODES
 def test_export_is_a_safe_standalone_svg(demo, monkeypatch):
     ids, records, full = demo
     full.nodes[[n.id for n in full.nodes].index(ids["yes"])].data["statement"] = (
@@ -125,6 +132,7 @@ def test_export_is_a_safe_standalone_svg(demo, monkeypatch):
         assert "Пам'ять JULI: «CPU overloaded (run 2)»" in text
 
 
+@BOTH_DB_MODES
 def test_only_brand_colours_and_no_gold_on_the_paper(demo):
     _, _, full = demo
     placed = rings.layout(full)
@@ -137,6 +145,7 @@ def test_only_brand_colours_and_no_gold_on_the_paper(demo):
     assert paper["children"][0]["attrs"]["fill"] == palette.PAPER_FIELD
 
 
+@BOTH_DB_MODES
 def test_text_is_at_least_13_units(demo):
     _, _, full = demo
     tree = rings_scene.scene(full, rings.layout(full), title=True)
@@ -186,6 +195,7 @@ def test_component_css_is_at_least_13_px_and_brand_only():
         assert colour.upper() in {item.upper() for item in palette.BRAND}
 
 
+@BOTH_DB_MODES
 def test_state_key_follows_the_tree(demo):
     _, _, full = demo
     placed = rings.layout(full)
@@ -193,3 +203,31 @@ def test_state_key_follows_the_tree(demo):
     two = memory_rings.state(rings_scene.scene(full, placed))
     three = memory_rings.state(rings_scene.scene(full, placed, lang="en"))
     assert one["key"] == two["key"] != three["key"]
+
+
+def test_page_css_sizes_colours_and_contrast():
+    from app.ui import memory_style
+
+    css = memory_style.CSS
+    sizes = [float(value) for value in re.findall(r"font-size:\s*([\d.]+)px", css)]
+    assert sizes and min(sizes) >= 13
+    for colour in re.findall(r"#[0-9A-Fa-f]{6}", css):
+        assert colour.upper() in {item.upper() for item in palette.BRAND}
+    assert not re.search(r"https?://|@import|url\(", css)
+    # Text pairs of the page: muted captions, headings, the gold badge, list entries.
+    for text, background in ((palette.SAGE, palette.SURFACE), (palette.SAGE, palette.BG),
+                             (palette.GREEN_LIGHT, palette.SURFACE), (palette.BG, palette.GOLD),
+                             (palette.TEXT, palette.GREEN_DEEP), (palette.GOLD, palette.SURFACE2),
+                             (palette.GREEN_LIGHT, palette.GREEN_DEEP)):
+        assert palette.contrast(text, background) >= 4.5, (text, background)
+
+
+def test_page_html_escapes_record_text():
+    from app.ui import memory_style
+
+    evil = "<img src=x onerror=alert(1)>"
+    out = memory_style.details({"head": evil, "text": evil, "rows": [(evil, evil)],
+                                "links": [{"text": evil, "why": evil, "accent": False}]})
+    out += memory_style.journal([{"what": evil, "who": evil, "why": evil, "accent": True}])
+    out += memory_style.title(evil, evil, evil) + memory_style.chips([(evil, True)])
+    assert "<img" not in out

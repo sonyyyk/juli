@@ -103,6 +103,19 @@ class HypothesisDecision:
     decided_at: str
 
 
+@dataclass
+class CaseToCheck:
+    """An open case that waits for the user: hypotheses in testing or JULI's pending
+    proposals (Memory page v2, "what to check next")."""
+
+    incident_id: str
+    title: str
+    status: str
+    created_at: str
+    testing: int
+    pending: int
+
+
 LIVE_TOOL_LINKS = """
     SELECT r.dst_id AS hypothesis_id, r.relation AS relation, COUNT(*) AS n
     FROM memory_relations r JOIN evidence e ON e.id = r.src_id
@@ -257,6 +270,25 @@ class MemoryReader:
             items.append(HypothesisDecision(hypothesis, row["incident_title"],
                                             row["incident_status"], actor, at))
         return items
+
+    def cases_to_check(self) -> list[CaseToCheck]:
+        """Open and investigating incidents with hypotheses in ``testing`` or pending
+        proposals of JULI, newest first (read-only: two counting SELECTs)."""
+        connection = connect_read_only(self.path)
+        try:
+            rows = connection.execute(
+                "SELECT i.id, i.title, i.status, i.created_at, "
+                "(SELECT COUNT(*) FROM hypotheses h WHERE h.incident_id = i.id "
+                " AND h.status = 'testing') AS testing, "
+                "(SELECT COUNT(*) FROM llm_proposals p WHERE p.incident_id = i.id "
+                " AND p.status = 'pending') AS pending "
+                "FROM incidents i WHERE i.status IN ('open', 'investigating') "
+                "ORDER BY i.created_at DESC, i.rowid DESC").fetchall()
+        finally:
+            connection.close()
+        return [CaseToCheck(row["id"], row["title"], row["status"], row["created_at"],
+                            row["testing"], row["pending"])
+                for row in rows if row["testing"] or row["pending"]]
 
     def knowledge_items(self) -> list[Knowledge]:
         """Long-term knowledge (empty until M6)."""

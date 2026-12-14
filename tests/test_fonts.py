@@ -22,17 +22,18 @@ def test_font_faces_point_to_local_files():
     config = theme()
     assert config["server"]["enableStaticServing"] is True
     faces = config["theme"]["fontFaces"]
-    assert {face["family"] for face in faces} == {"Unbounded", "IBM Plex Sans"}
+    assert {face["family"] for face in faces} == {"Unbounded", "IBM Plex Sans", "IBM Plex Mono"}
     for face in faces:
         assert face["url"].startswith("app/static/fonts/")
         assert (PROJECT / face["url"]).is_file(), face["url"]
     assert {face["weight"] for face in faces if face["family"] == "IBM Plex Sans"} == {400, 500}
+    assert {face["weight"] for face in faces if face["family"] == "IBM Plex Mono"} == {400, 500}
     assert (config["theme"]["font"], config["theme"]["headingFont"]) == ("IBM Plex Sans",
                                                                           "Unbounded")
 
 
 def test_licences_lie_next_to_the_fonts():
-    for name in ("OFL-Unbounded.txt", "OFL-IBMPlexSans.txt"):
+    for name in ("OFL-Unbounded.txt", "OFL-IBMPlexSans.txt", "OFL-IBMPlexMono.txt"):
         assert "SIL Open Font License" in (FONTS / name).read_text()
 
 
@@ -43,7 +44,8 @@ def test_nothing_is_loaded_from_the_internet():
 
 
 @pytest.mark.parametrize("name", ["Unbounded-Variable.ttf", "IBMPlexSans-Regular.ttf",
-                                  "IBMPlexSans-Medium.ttf"])
+                                  "IBMPlexSans-Medium.ttf", "IBMPlexMono-Regular.ttf",
+                                  "IBMPlexMono-Medium.ttf"])
 def test_fonts_have_ukrainian_letters(name):
     covered = cmap_codepoints((FONTS / name).read_bytes())
     missing = [char for char in CYRILLIC if ord(char) not in covered]
