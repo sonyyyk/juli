@@ -12,7 +12,7 @@ export as a figure.
 JULI is a research prototype that accompanies the article *“Memory Mechanisms in
 LLM-Based Agents: Retrieval, Reconstruction, and Long-Term Reasoning.”*
 
-![Memory page: one incident as a graph of observations, hypotheses, checks and evidence](docs/figures/ui/memory_map_page.png)
+![Memory page: one incident as rings of observations, hypotheses, checks and evidence](docs/figures/memory_v2/case002_cpu.png)
 
 ## Principles
 
@@ -53,7 +53,7 @@ JULI's general chat does not use memory.
 
 | | What |
 |---|---|
-| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · M5a–M5b incident chat in the terminal and on Home: LLM proposals with validation, a consistency guard for evidence links, a proposal journal, proposal cards with accept / reject, and start / close / reopen buttons · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup · data privacy: private data folder, sanitizing of everything written to memory, snapshot and backup retention (off by default), optional database encryption (SQLCipher, `main.py db ...`) |
+| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · M5a–M5b incident chat in the terminal and on Home: LLM proposals with validation, a consistency guard for evidence links, a proposal journal, proposal cards with accept / reject, and start / close / reopen buttons · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (case rings: read-only, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup · data privacy: private data folder, sanitizing of everything written to memory, snapshot and backup retention (off by default), optional database encryption (SQLCipher, `main.py db ...`) |
 | **Partial** | Tool layer: 3 of 7 planned categories (System, Processes, Network); Services, Containers, Filesystem and Logs have no tools yet · Monitoring: no baseline detection, USE Method or Four Golden Signals; PSI is read live, not stored · Chat sees the monitoring context only; the model cannot call tools |
 | **Not yet** | Memory steps M5c–M7: translated statements (M5c, next step), consolidation into knowledge, retrieval · automatic anomaly → incident transition · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner · the Settings page (the gear in the header is a placeholder) |
 
@@ -259,21 +259,27 @@ proposals. Settings: `JULI_INCIDENT_CONTEXT_MAX_CHARS` (6000),
 
 ### Memory Map
 
-The **Пам'ять** page is a read-only board of JULI's memory. It opens the
-database with `mode=ro` and never writes, migrates or creates it.
+The **Пам'ять** page shows one incident as **rings around the symptom**
+(observations, hypotheses, checks, evidence) in the HUD style of the brand. It is
+read-only: it opens the database with `mode=ro` and never writes, migrates or
+creates it.
 
-- **Incident list** with search (title, symptom, hypotheses, evidence) and
-  filters (status, period, has refuted, has conflicting evidence, tool). Each
-  row has ✓ / ✗ / ? counters.
-- **Graph:** the incident, observations (grouped), hypotheses coloured by status
-  (always with ✓ ? ✗), checks, results, evidence, and `supports` / `contradicts`
-  links with their reasons. It also shows who made each step: you, JULI's code
-  or the model (in italics). The layout is vertical (larger) or horizontal (as
-  in the paper); the graph language is Ukrainian or English.
-- **Replay:** a slider over the journal; the graph shows each moment with the
-  statuses of that moment.
-- **Details** (every record and the journal) and **hypothesis search** across
-  incidents.
+- **Left:** the incident list with search (title, symptom, hypotheses, evidence)
+  and filters (status, has refuted, conflicting evidence, tool; the period is in
+  the bottom bar), and **what to check next**: open cases with hypotheses in
+  `testing` or JULI's pending proposals, with a button to the case on Home.
+- **Centre:** the case's rings. Hypotheses carry ✓ ? ✗ and a "rule" tag when a
+  rule set the status; `supports` / `contradicts` links are arcs. The cause chain
+  (incident → cause → its checks → the evidence that supports it) glows gold.
+  Click or Tab + Enter on a card to choose it. The second mode is the
+  **hypothesis search** across incidents; "whole memory" comes with M6.
+- **Right:** the chosen node (status, who set it and why, claim, links with
+  reasons, full data), **Replay** (a slider and ◀ ▶ over the journal; positions
+  never move, later records are hidden, statuses are those of the step) and the
+  **memory journal** (the last events, and every table on request).
+- **Bottom:** memory totals, graph filters (node type, link class), the graph
+  language (UK / EN) and **export for the article**: `.dot` (as Figure 2), and
+  the rings as `.svg`, dark or "paper".
 
 Export a graph as a figure (also read-only):
 
@@ -282,8 +288,8 @@ Export a graph as a figure (also read-only):
 .venv/bin/python main.py memory graph <inc> --out memory.svg --lang en --step 12   # as after 12 events
 ```
 
-`.dot` works without Graphviz. The page itself needs nothing extra: Streamlit
-draws the graph with its built-in Graphviz (WebAssembly, local).
+`.dot` works without Graphviz. The page itself needs nothing extra: the rings
+are an SVG drawn by the page (`app/memory/map/rings.py`, `rings_scene.py`).
 
 ### Desktop app
 
@@ -378,7 +384,7 @@ app/monitoring/          history reader, anomalies, temporal analysis, PSI, sign
 app/agent/, app/llm/     Agent Core, Context Builder, Ollama provider
 app/memory/              memory model: models, transitions, repository, rules, incident CLI, sanitizing;
                          home_view.py shapes incidents and cards for the Home page
-app/memory/map/          Memory Map: read-only reader, graph, DOT, styles, UI-free views
+app/memory/map/          Memory Map: read-only reader, graph, DOT, rings layout and SVG, UI-free views
 app/dashboard.py         Streamlit router of the pages
 app/views/               the pages: home.py, monitoring.py, memory.py (Memory Map)
 app/ui/                  page parts: frame (header), live (shared monitoring reading),
