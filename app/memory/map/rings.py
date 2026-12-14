@@ -39,6 +39,9 @@ GAP = 6.0                       # the least free space between two cards
 STEP = 1.5                      # degrees a card slides per relaxation round
 ROUNDS = 400
 CURVE = 0.22                    # how far a line's control point is pulled to the centre
+BOW = {"supports": 0.30, "contradicts": -0.42}   # evidence links bend sideways (x length)
+BOW_MIN = 270.0                 # the least sideways reach of the control point: the label at
+#                                 the middle of the curve clears the cards on the ray
 STRUCTURE = ("has", "tests", "produced", "recorded")
 EVIDENTIAL = ("supports", "contradicts")
 
@@ -388,7 +391,8 @@ def _edges(graph: MemoryGraph, nodes: dict[str, Placed], alias: dict[str, str]) 
         if edge.kind == "produced" or edge.kind == "recorded" and a.kind == "tool_result":
             path, mid = _split_path(graph, edge, nodes, alias)
         else:
-            control = _control((a.x, a.y), (b.x, b.y))
+            control = (_bow((a.x, a.y), (b.x, b.y), BOW[edge.kind]) if edge.kind in BOW
+                       else _control((a.x, a.y), (b.x, b.y)))
             path = _path((a.x, a.y), control, (b.x, b.y))
             mid = _curve_point((a.x, a.y), control, (b.x, b.y), 0.5)
         out.append(PlacedEdge(
@@ -425,6 +429,16 @@ def _split_path(graph, edge, nodes, alias):
 def _control(a, b) -> tuple[float, float]:
     mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     return (mid[0] + (CENTER[0] - mid[0]) * CURVE, mid[1] + (CENTER[1] - mid[1]) * CURVE)
+
+
+def _bow(a, b, share: float) -> tuple[float, float]:
+    """A control point beside the line a-b (an evidence link bends around the cards that
+    stand between its ends on one ray)."""
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy) or 1.0
+    reach = max(abs(share) * length, BOW_MIN) * (1 if share >= 0 else -1)
+    return (mid[0] - dy / length * reach, mid[1] + dx / length * reach)
 
 
 def _curve_point(a, c, b, t) -> tuple[float, float]:
