@@ -231,12 +231,88 @@ def _migration_2_memory(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+# M5: incident chat with LLM proposals (docs/memory_m5_spec.md, section 2). Literal
+# value lists for the same reason as above. memory_events is not rebuilt (K1): a
+# proposal is its own journal row, changed once from pending to a final status.
+MEMORY_SCHEMA_V3 = (
+    """
+    CREATE TABLE incident_messages (
+        id TEXT PRIMARY KEY,
+        incident_id TEXT NOT NULL REFERENCES incidents (id),
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        content TEXT NOT NULL,
+        model TEXT,
+        parse_status TEXT CHECK (parse_status IS NULL OR parse_status IN
+            ('ok', 'invalid_json', 'schema_error', 'llm_error')),
+        usage TEXT CHECK (usage IS NULL OR json_valid(usage)),
+        created_at TEXT NOT NULL,
+        CHECK ((role = 'assistant') = (parse_status IS NOT NULL))
+    )
+    """,
+    """
+    CREATE TABLE llm_proposals (
+        id TEXT PRIMARY KEY,
+        incident_id TEXT NOT NULL REFERENCES incidents (id),
+        message_id TEXT NOT NULL REFERENCES incident_messages (id),
+        kind TEXT NOT NULL CHECK (kind IN ('hypothesis', 'check', 'link')),
+        payload TEXT NOT NULL CHECK (json_valid(payload)),
+        rationale TEXT,
+        validation TEXT NOT NULL CHECK (validation IN ('valid', 'invalid', 'duplicate')),
+        validation_errors TEXT CHECK (validation_errors IS NULL OR json_valid(validation_errors)),
+        consistency TEXT CHECK (consistency IS NULL OR consistency IN
+            ('consistent', 'inconsistent', 'not_checkable')),
+        consistency_reason TEXT,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'expired')),
+        decided_by TEXT CHECK (decided_by IS NULL OR decided_by IN ('user', 'rule')),
+        decision_reason TEXT,
+        result_type TEXT CHECK (result_type IS NULL OR result_type IN
+            ('hypothesis', 'diagnostic_action', 'memory_relation')),
+        result_id TEXT,
+        model TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        CHECK ((status = 'pending') = (decided_by IS NULL)),
+        CHECK ((status = 'pending') = (decided_at IS NULL)),
+        CHECK (consistency IS NULL OR kind = 'link'),
+        CHECK (validation = 'valid' OR status = 'rejected'),
+        CHECK (status <> 'accepted' OR (decided_by = 'user' AND result_id IS NOT NULL)),
+        CHECK (status <> 'expired' OR decided_by = 'rule'),
+        CHECK ((result_type IS NULL) = (result_id IS NULL))
+    )
+    """,
+    "ALTER TABLE hypotheses ADD COLUMN claim TEXT CHECK (claim IS NULL OR json_valid(claim))",
+    """
+    CREATE TABLE translations (
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        field TEXT NOT NULL,
+        lang TEXT NOT NULL CHECK (lang IN ('uk')),
+        text TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        model TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (entity_type, entity_id, field, lang)
+    )
+    """,
+    "CREATE INDEX idx_messages_incident ON incident_messages (incident_id, created_at)",
+    "CREATE INDEX idx_proposals_incident_status ON llm_proposals (incident_id, status)",
+    "CREATE INDEX idx_proposals_message ON llm_proposals (message_id)",
+)
+
+
+def _migration_3_incident_chat(connection: sqlite3.Connection) -> None:
+    """Add the incident chat tables and ``hypotheses.claim``; existing rows are kept."""
+    for statement in MEMORY_SCHEMA_V3:
+        connection.execute(statement)
+
+
 # Ordered (version, migration) pairs. The schema version is stored in
 # ``PRAGMA user_version``. A migration must use ``connection.execute`` only,
 # because ensure_schema() runs it inside a transaction.
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_system_snapshots),
     (2, _migration_2_memory),
+    (3, _migration_3_incident_chat),
 ]
 
 

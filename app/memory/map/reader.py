@@ -16,7 +16,7 @@ from app.memory.models import (
     MemoryEvent, MemoryRelation, StoredToolResult, parse_utc,
 )
 
-MEMORY_SCHEMA_VERSION = 2
+MEMORY_SCHEMA_VERSION = 3
 
 
 class MemoryMapError(RuntimeError):

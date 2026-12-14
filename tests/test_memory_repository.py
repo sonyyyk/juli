@@ -39,7 +39,7 @@ def test_repository_refuses_a_database_without_the_memory_schema(tmp_path, monke
     database.MIGRATIONS[0][1](raw_connect(path))
     raw_connect(path).execute("PRAGMA user_version = 1")
 
-    with pytest.raises(RuntimeError, match="schema version 2"):
+    with pytest.raises(RuntimeError, match="schema version 3"):
         MemoryRepository().list_incidents()
 
 

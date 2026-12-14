@@ -17,7 +17,30 @@ from conftest import StepClock
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 MEMORY_TABLES = ("incidents", "observations", "hypotheses", "diagnostic_actions", "tool_results",
-                 "evidence", "memory_relations", "knowledge", "memory_events")
+                 "evidence", "memory_relations", "knowledge", "memory_events",
+                 # M5 (S5): the incident chat is memory too
+                 "incident_messages", "llm_proposals", "translations")
+
+
+def add_chat_rows() -> None:
+    """One incident with a chat turn, a proposal and a translation (raw rows)."""
+    at = (NOW - timedelta(days=60)).isoformat()
+    connection = get_connection()
+    try:
+        connection.execute("INSERT INTO incidents (id, title, symptom_text, status, opened_by, "
+                           "host_context, created_at, updated_at) VALUES ('inc_r', 'Hot', 'Hot', "
+                           "'investigating', 'user', '{}', ?, ?)", (at, at))
+        connection.execute("INSERT INTO incident_messages (id, incident_id, role, content, model, "
+                           "parse_status, created_at) VALUES ('msg_r', 'inc_r', 'assistant', "
+                           "'Hi', 'm', 'ok', ?)", (at,))
+        connection.execute("INSERT INTO llm_proposals (id, incident_id, message_id, kind, payload, "
+                           "validation, status, model, created_at) VALUES ('prop_r', 'inc_r', "
+                           "'msg_r', 'hypothesis', '{}', 'valid', 'pending', 'm', ?)", (at,))
+        connection.execute("INSERT INTO translations VALUES ('incident', 'inc_r', 'title', 'uk', "
+                           "'Гаряче', ?, 'm', ?)", ("0" * 40, at))
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def add_snapshot(days_ago: float) -> int:
@@ -131,7 +154,9 @@ def test_old_snapshots_go_and_referenced_and_recent_ones_stay(snapshots):
 
 def test_retention_never_touches_memory_tables(snapshots, memory_db):
     make_backups(memory_db.parent, 4)
+    add_chat_rows()
     before = memory_contents()
+    assert all(before[table] for table in ("incident_messages", "llm_proposals", "translations"))
 
     apply_retention(plan_retention(now=NOW, retention_days=1, backup_keep=1))
 

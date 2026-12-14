@@ -33,6 +33,10 @@ TRANSITIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
     ("memory_relation", "status"): {
         "asserted": frozenset({"verified", "refuted"}),
     },
+    # M5: a proposal changes once (C16).
+    ("llm_proposal", "status"): {
+        "pending": frozenset({"accepted", "rejected", "expired"}),
+    },
     ("knowledge", "status"): {
         "unverified": frozenset({"verified", "failed", "deprecated"}),
         "verified": frozenset({"failed", "deprecated"}),
@@ -54,6 +58,18 @@ CREATE_ACTORS: dict[str, frozenset[str]] = {
     "evidence": frozenset(ACTORS),
     "memory_relation": frozenset(ACTORS),
     "knowledge": frozenset({"rule", "user"}),
+    # M5: the user writes their chat messages, the LLM its answers and proposals.
+    "incident_message": frozenset({"user", "llm"}),
+    "llm_proposal": frozenset({"llm"}),
+}
+
+# Who may move a proposal to each final status (M5, section 2.2): only the user
+# accepts; a rule rejects what is invalid or stale and expires what is left when
+# the incident closes.
+PROPOSAL_DECIDERS: dict[str, frozenset[str]] = {
+    "accepted": frozenset({"user"}),
+    "rejected": frozenset({"user", "rule"}),
+    "expired": frozenset({"rule"}),
 }
 
 # The only status change the LLM may make (C8).
@@ -83,5 +99,8 @@ def check_transition(entity_type: str, field: str, old: str, new: str, actor: st
             f"the LLM may only propose; {entity_type}.{field} {old!r} -> {new!r} "
             "must be set by a rule or the user"
         )
+    if (entity_type, field) == ("llm_proposal", "status") and actor not in PROPOSAL_DECIDERS[new]:
+        raise ActorNotAllowed(f"a proposal is {new} only by "
+                              f"{' or '.join(sorted(PROPOSAL_DECIDERS[new]))}, not {actor!r}")
     if (entity_type, field) == ("diagnostic_action", "approval") and actor != "user":
         raise ActorNotAllowed("only the user may approve or reject an action")

@@ -14,6 +14,7 @@ import math
 import re
 from typing import Any
 
+from app.memory.claims import claim_problem
 from app.memory.ids import has_prefix
 
 
@@ -50,6 +51,17 @@ ENTITY_TYPES = (
     "incident", "observation", "hypothesis", "diagnostic_action",
     "tool_result", "evidence", "memory_relation", "knowledge",
 )
+
+# M5: incident chat and LLM proposals (docs/memory_m5_spec.md, section 2).
+MESSAGE_ROLES = ("user", "assistant")
+PARSE_STATUSES = ("ok", "invalid_json", "schema_error", "llm_error")
+PROPOSAL_KINDS = ("hypothesis", "check", "link")
+PROPOSAL_VALIDATIONS = ("valid", "invalid", "duplicate")
+PROPOSAL_CONSISTENCY = ("consistent", "inconsistent", "not_checkable")
+PROPOSAL_STATUSES = ("pending", "accepted", "rejected", "expired")
+PROPOSAL_DECIDERS = ("user", "rule")
+PROPOSAL_RESULT_TYPES = ("hypothesis", "diagnostic_action", "memory_relation")
+TRANSLATION_LANGS = ("uk",)
 
 _CYRILLIC = re.compile(r"[Ѐ-ԯⷠ-ⷿꙀ-ꚟ]")
 
@@ -238,6 +250,10 @@ class Hypothesis(_Record):
     updated_at: str
     origin_knowledge_id: str | None = None
     status_reason: str | None = None
+    # M5: a structured claim the consistency guard can check (app.memory.claims).
+    claim: dict[str, Any] | None = None
+
+    JSON_FIELDS = ("claim",)
 
     def __post_init__(self) -> None:
         _id("id", "hypothesis", self.id)
@@ -249,6 +265,9 @@ class Hypothesis(_Record):
         if (self.origin == "memory") != (self.origin_knowledge_id is not None):
             raise ValueError("origin_knowledge_id is required for origin 'memory' and only for it")
         _text("status_reason", self.status_reason, required=False)
+        problem = claim_problem(self.claim)
+        if problem is not None:
+            raise ValueError(f"claim: {problem}")
         _timestamp("created_at", self.created_at)
         _timestamp("updated_at", self.updated_at)
 
@@ -434,6 +453,136 @@ class MemoryEvent(_Record):
         _timestamp("at", self.at)
 
 
+@dataclass(frozen=True)
+class IncidentMessage(_Record):
+    """One turn of an incident chat (M5): what the user wrote or what JULI answered.
+
+    For the assistant ``content`` is the ``reply`` the user sees; ``parse_status``
+    says whether the model's structured output could be used, and ``usage`` holds
+    the provider counters with ``latency_ms`` (and ``raw_preview`` for a failed
+    parse only)."""
+
+    id: str
+    incident_id: str
+    role: str
+    content: str
+    created_at: str
+    model: str | None = None
+    parse_status: str | None = None
+    usage: dict[str, Any] | None = None
+
+    JSON_FIELDS = ("usage",)
+
+    def __post_init__(self) -> None:
+        _id("id", "incident_message", self.id)
+        _id("incident_id", "incident", self.incident_id)
+        _choice("role", self.role, MESSAGE_ROLES)
+        _text("content", self.content)
+        _timestamp("created_at", self.created_at)
+        _text("model", self.model, required=False)
+        if (self.role == "assistant") != (self.parse_status is not None):
+            raise ValueError("parse_status is set for assistant messages and only for them")
+        if self.parse_status is not None:
+            _choice("parse_status", self.parse_status, PARSE_STATUSES)
+        if self.usage is not None:
+            _json("usage", self.usage, dict)
+
+
+@dataclass(frozen=True)
+class LLMProposal(_Record):
+    """A record the LLM proposed in an incident chat and what became of it (M5).
+
+    The row is the proposal's own journal (C16): it changes once, from
+    ``pending`` to a final status, with who decided, why and when."""
+
+    id: str
+    incident_id: str
+    message_id: str
+    kind: str
+    payload: dict[str, Any]
+    validation: str
+    status: str
+    model: str
+    created_at: str
+    rationale: str | None = None
+    validation_errors: list[Any] | None = None
+    consistency: str | None = None
+    consistency_reason: str | None = None
+    decided_by: str | None = None
+    decision_reason: str | None = None
+    result_type: str | None = None
+    result_id: str | None = None
+    decided_at: str | None = None
+
+    JSON_FIELDS = ("payload", "validation_errors")
+
+    def __post_init__(self) -> None:
+        _id("id", "llm_proposal", self.id)
+        _id("incident_id", "incident", self.incident_id)
+        _id("message_id", "incident_message", self.message_id)
+        _choice("kind", self.kind, PROPOSAL_KINDS)
+        _json("payload", self.payload, dict)
+        _choice("validation", self.validation, PROPOSAL_VALIDATIONS)
+        _choice("status", self.status, PROPOSAL_STATUSES)
+        _text("model", self.model)
+        _timestamp("created_at", self.created_at)
+        _text("rationale", self.rationale, required=False)
+        if self.validation_errors is not None:
+            _json("validation_errors", self.validation_errors, list)
+        if self.consistency is not None:
+            _choice("consistency", self.consistency, PROPOSAL_CONSISTENCY)
+            if self.kind != "link":
+                raise ValueError("only link proposals have a consistency")
+        _text("consistency_reason", self.consistency_reason, required=False)
+        if self.decided_by is not None:
+            _choice("decided_by", self.decided_by, PROPOSAL_DECIDERS)
+        _text("decision_reason", self.decision_reason, required=False)
+        _timestamp("decided_at", self.decided_at, required=False)
+        pending = self.status == "pending"
+        if pending != (self.decided_by is None) or pending != (self.decided_at is None):
+            raise ValueError("decided_by and decided_at are set exactly when the proposal "
+                             "is no longer pending")
+        if self.validation != "valid" and self.status != "rejected":
+            raise ValueError("a proposal that is not valid is recorded as rejected")
+        if self.status == "accepted" and (self.decided_by != "user" or self.result_id is None):
+            raise ValueError("only the user accepts a proposal, and it names the record made")
+        if self.status == "expired" and self.decided_by != "rule":
+            raise ValueError("only a rule expires a proposal")
+        if (self.result_type is None) != (self.result_id is None):
+            raise ValueError("result_type and result_id are set together")
+        if self.result_type is not None:
+            _choice("result_type", self.result_type, PROPOSAL_RESULT_TYPES)
+            _id("result_id", self.result_type, self.result_id)
+
+
+@dataclass(frozen=True)
+class Translation(_Record):
+    """A machine translation of an English field, for display only (M5c). Rules and
+    the LLM context never read it; ``source_hash`` (sha1 of the English text) marks
+    it stale when the original changes."""
+
+    entity_type: str
+    entity_id: str
+    field: str
+    lang: str
+    text: str
+    source_hash: str
+    model: str
+    created_at: str
+
+    def __post_init__(self) -> None:
+        _text("entity_type", self.entity_type)
+        _text("entity_id", self.entity_id)
+        _text("field", self.field)
+        _choice("lang", self.lang, TRANSLATION_LANGS)
+        _text("text", self.text)
+        if not isinstance(self.source_hash, str) or not re.fullmatch(r"[0-9a-f]{40}",
+                                                                      self.source_hash):
+            raise ValueError("source_hash must be a sha1 hex digest")
+        _text("model", self.model)
+        _timestamp("created_at", self.created_at)
+
+
 TABLES: dict[str, tuple[str, type[_Record]]] = {
     "incident": ("incidents", Incident),
     "observation": ("observations", IncidentObservation),
@@ -444,4 +593,7 @@ TABLES: dict[str, tuple[str, type[_Record]]] = {
     "memory_relation": ("memory_relations", MemoryRelation),
     "knowledge": ("knowledge", Knowledge),
     "memory_event": ("memory_events", MemoryEvent),
+    "incident_message": ("incident_messages", IncidentMessage),
+    "llm_proposal": ("llm_proposals", LLMProposal),
+    "translation": ("translations", Translation),
 }

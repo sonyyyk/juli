@@ -13,6 +13,8 @@ ID_PREFIXES: dict[str, str] = {
     "memory_relation": "rel",
     "knowledge": "kn",
     "memory_event": "evt",
+    "incident_message": "msg",
+    "llm_proposal": "prop",
 }
 
 

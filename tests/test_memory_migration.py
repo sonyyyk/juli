@@ -58,9 +58,9 @@ def sha256(path):
 
 
 def test_fresh_database_gets_all_memory_tables_without_backup(db_path):
-    assert database.ensure_schema() == 2
+    assert database.ensure_schema() == database.MIGRATIONS[-1][0]
 
-    assert raw(db_path, "PRAGMA user_version") == [(2,)]
+    assert raw(db_path, "PRAGMA user_version") == [(database.MIGRATIONS[-1][0],)]
     assert MEMORY_TABLES | {"system_snapshots"} <= tables(db_path)
     assert backups(db_path) == []
 
@@ -70,9 +70,9 @@ def test_version_one_migrates_and_keeps_snapshots_and_their_schema(db_path):
     schema = "SELECT sql FROM sqlite_master WHERE tbl_name = 'system_snapshots'"
     schema_before = raw(db_path, schema)
 
-    assert database.ensure_schema() == 2
+    assert database.ensure_schema() == database.MIGRATIONS[-1][0]
 
-    assert raw(db_path, "PRAGMA user_version") == [(2,)]
+    assert raw(db_path, "PRAGMA user_version") == [(database.MIGRATIONS[-1][0],)]
     assert raw(db_path, "SELECT timestamp, cpu_usage, memory_usage, disk_usage "
                         "FROM system_snapshots") == [SNAPSHOT]
     assert raw(db_path, schema) == schema_before
@@ -151,7 +151,7 @@ def test_second_ensure_schema_writes_nothing_and_makes_no_backup(db_path):
     database.ensure_schema()
     schema_before = raw(db_path, "SELECT type, name, sql FROM sqlite_master ORDER BY name")
 
-    assert database.ensure_schema() == 2
+    assert database.ensure_schema() == database.MIGRATIONS[-1][0]
 
     assert raw(db_path, "SELECT type, name, sql FROM sqlite_master ORDER BY name") == schema_before
     assert len(backups(db_path)) == 1

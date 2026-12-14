@@ -256,7 +256,7 @@ def test_migration_backup_of_an_encrypted_database_is_encrypted(keyring, tmp_pat
     connection.commit()
     connection.close()
 
-    assert ensure_schema() == 2
+    assert ensure_schema() == database.MIGRATIONS[-1][0]
     [backup] = [p for p in tmp_path.iterdir() if ".backup-" in p.name]
     assert db_driver.file_state(backup) == "encrypted"
     assert stat.S_IMODE(backup.stat().st_mode) == 0o600
@@ -270,7 +270,7 @@ def test_backup_verification_compares_row_counts(keyring, tmp_path, monkeypatch)
     path = encrypted_db(keyring, tmp_path, monkeypatch)
     key = keyring.entries[str(path.resolve())]
     with pytest.raises(RuntimeError, match="row counts differ in system_snapshots"):
-        database._verify_backup(path, 2, expected_counts={**counts(path), "system_snapshots": 5},
+        database._verify_backup(path, database.MIGRATIONS[-1][0], expected_counts={**counts(path), "system_snapshots": 5},
                                 key=key, encrypted=True)
 
 
@@ -423,7 +423,7 @@ def test_rekey_keeps_the_data_and_only_the_new_key_opens(keyring, demo_db, monke
     assert memory_rows() == before_rows
     with pytest.raises(db_driver.DatabaseKeyError):
         db_driver.connect(demo_db, read_only=True, key=old_key, encrypted=True)
-    database.verify_database_file(demo_db, 2, expected_counts=counts(demo_db), key=new_key,
+    database.verify_database_file(demo_db, database.MIGRATIONS[-1][0], expected_counts=counts(demo_db), key=new_key,
                                   encrypted=True)
 
     # the verified copy made before the change is still under the old key and is listed

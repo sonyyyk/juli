@@ -9,7 +9,7 @@ C14). Invariant 6 is served by ``list_recommendable_knowledge`` and
 
 The repository never calls tools or the LLM; it only records what callers
 report. Stored tool output is sanitized (``app.memory.sanitize``) before the
-payload limit (C13). It needs schema version 2 (``ensure_schema()``).
+payload limit (C13). It needs schema version 3 (``ensure_schema()``).
 """
 
 from collections.abc import Callable, Iterator
@@ -51,7 +51,7 @@ from app.memory.transitions import (
 from app.tools.registry import get_tool_metadata
 
 
-MEMORY_SCHEMA_VERSION = 2
+MEMORY_SCHEMA_VERSION = 3
 # C13: payloads above this size (serialized JSON, UTF-8 bytes) are truncated.
 PAYLOAD_LIMIT_BYTES = 64 * 1024
 _PREVIEW_MARGIN_BYTES = 256
@@ -82,13 +82,18 @@ class RuleOutcome:
 SANITIZED_FIELDS: dict[str, tuple[str, ...]] = {
     "incidents": ("title", "symptom_text", "resolution_summary", "host_context"),
     "observations": ("statement", "resource", "metric", "unit"),
-    "hypotheses": ("statement", "status_reason"),
+    "hypotheses": ("statement", "status_reason", "claim"),
     "diagnostic_actions": ("parameters",),
     "tool_results": ("parameters", "payload", "error"),
     "evidence": ("summary",),
     "memory_relations": (),
     "knowledge": ("statement", "symptom_signature", "verification_procedure", "scope"),
     "memory_events": ("reason",),
+    # M5 (S3)
+    "incident_messages": ("content", "usage"),
+    "llm_proposals": ("payload", "rationale", "validation_errors", "consistency_reason",
+                      "decision_reason"),
+    "translations": ("text",),
 }
 NOT_FREE_TEXT: dict[str, tuple[str, ...]] = {
     "incidents": ("id", "status", "opened_by", "root_cause_hypothesis_id", "created_at",
@@ -110,13 +115,19 @@ NOT_FREE_TEXT: dict[str, tuple[str, ...]] = {
                   "updated_at"),
     "memory_events": ("id", "entity_type", "entity_id", "event", "actor", "at", "old_value",
                       "new_value"),
+    "incident_messages": ("id", "incident_id", "role", "model", "parse_status", "created_at"),
+    "llm_proposals": ("id", "incident_id", "message_id", "kind", "validation", "consistency",
+                      "status", "decided_by", "result_type", "result_id", "model", "created_at",
+                      "decided_at"),
+    "translations": ("entity_type", "entity_id", "field", "lang", "source_hash", "model",
+                     "created_at"),
 }
 # The host name identifies the machine (here it is also the login): never stored.
 HOST_PLACEHOLDER = "<host>"
 
 
 ID_PREFIXES = {"incident": "inc_", "hypothesis": "hyp_", "evidence": "ev_",
-               "memory_relation": "rel_"}
+               "memory_relation": "rel_", "llm_proposal": "prop_"}
 
 
 class MemoryRepository:
