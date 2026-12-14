@@ -309,3 +309,38 @@ def test_think_can_be_set_for_one_request():
     with patch("app.llm.ollama.urlopen", return_value=response()) as urlopen:
         OllamaProvider(OllamaConfig(think=True)).generate([{"role": "user", "content": "hi"}])
     assert json.loads(urlopen.call_args.args[0].data.decode("utf-8"))["think"] is True  # config
+
+
+# --- M5: structured output and a token cap per request --------------------------------------
+
+
+def test_format_and_num_predict_are_sent_only_when_given():
+    schema = {"type": "object", "properties": {"reply": {"type": "string"}},
+              "required": ["reply"]}
+    with patch("app.llm.ollama.urlopen", return_value=response('{"reply": "ok"}')) as urlopen:
+        result = OllamaProvider(OllamaConfig()).generate(messages(), think=False, format=schema,
+                                                         num_predict=1024)
+    payload = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
+    assert payload["format"] == schema
+    assert payload["options"] == {"num_ctx": 16384, "temperature": 0.2, "num_predict": 1024}
+    assert payload["think"] is False
+    assert result.content == '{"reply": "ok"}'
+
+    _, plain = generate(response())
+    assert "format" not in plain and "num_predict" not in plain["options"]
+
+
+def test_json_format_string_is_allowed():
+    with patch("app.llm.ollama.urlopen", return_value=response("{}")) as urlopen:
+        OllamaProvider(OllamaConfig()).generate(messages(), format="json")
+    assert json.loads(urlopen.call_args.args[0].data.decode("utf-8"))["format"] == "json"
+
+
+@pytest.mark.parametrize("kwargs", [{"format": "xml"}, {"format": ["reply"]},
+                                    {"num_predict": 0}, {"num_predict": True},
+                                    {"num_predict": "1024"}])
+def test_bad_format_or_num_predict_is_refused_without_a_request(kwargs):
+    with patch("app.llm.ollama.urlopen") as urlopen:
+        result = OllamaProvider(OllamaConfig()).generate(messages(), **kwargs)
+    assert result.status == "error" and result.error.code == "INVALID_REQUEST"
+    urlopen.assert_not_called()

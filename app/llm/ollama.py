@@ -25,19 +25,37 @@ class OllamaProvider:
     def __init__(self, config: OllamaConfig | None = None) -> None:
         self.config = config or OllamaConfig.from_environment()
 
-    def generate(self, messages: list[ChatMessage], think: bool | None = None) -> LLMResult:
-        """``think`` overrides JULI_OLLAMA_THINK for this request (None: the configured value)."""
+    def generate(
+        self, messages: list[ChatMessage], think: bool | None = None,
+        format: dict[str, Any] | str | None = None, num_predict: int | None = None,
+    ) -> LLMResult:
+        """``think`` overrides JULI_OLLAMA_THINK for this request (None: the configured value).
+
+        ``format`` asks Ollama for structured output: ``"json"`` or a JSON Schema (M5,
+        the incident chat). ``num_predict`` caps the generated tokens for this request.
+        Both are sent only when given, so other requests are unchanged."""
         invalid = _validate_messages(messages)
         if invalid is not None:
             return self._error("INVALID_REQUEST", invalid)
+        if format is not None and not (format == "json" or isinstance(format, dict)):
+            return self._error("INVALID_REQUEST", "format must be 'json' or a JSON Schema object.")
+        if num_predict is not None and (isinstance(num_predict, bool)
+                                        or not isinstance(num_predict, int) or num_predict < 1):
+            return self._error("INVALID_REQUEST", "num_predict must be a positive integer.")
 
-        body = json.dumps({
+        options = self.config.options()
+        if num_predict is not None:
+            options["num_predict"] = num_predict
+        request_body: dict[str, Any] = {
             "model": self.config.model,
             "messages": messages,
             "stream": False,
             "think": self.config.think if think is None else bool(think),
-            "options": self.config.options(),
-        }).encode("utf-8")
+            "options": options,
+        }
+        if format is not None:
+            request_body["format"] = format
+        body = json.dumps(request_body).encode("utf-8")
         request = Request(
             self.config.chat_url,
             data=body,

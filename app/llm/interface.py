@@ -64,8 +64,13 @@ class LLMResult:
 class LLMProvider(Protocol):
     """Small interface implemented by local model providers."""
 
-    def generate(self, messages: list[ChatMessage]) -> LLMResult:
+    def generate(
+        self, messages: list[ChatMessage], think: bool | None = None,
+        format: dict[str, object] | str | None = None, num_predict: int | None = None,
+    ) -> LLMResult:
         """Generate a response to a list of role-tagged chat messages.
 
-        Providers may also accept ``think: bool | None`` (per request reasoning);
-        callers pass it only when it is set."""
+        Optional per-request settings, passed by callers only when they are set:
+        ``think`` (reasoning on/off), ``format`` (structured output: ``"json"`` or a
+        JSON Schema; a provider without it may ignore it, the caller validates the
+        answer anyway) and ``num_predict`` (a cap on generated tokens)."""
