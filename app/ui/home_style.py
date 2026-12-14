@@ -10,6 +10,8 @@ from app.ui.frame import CONTENT_TOP
 
 PANEL_MAX = 410                 # px
 PANEL_SHARE = 32                # % of the width
+CASE_PANEL_MAX = 560            # px: a case with its chat and proposal cards (M5b)
+CASE_PANEL_SHARE = 40           # %
 TEXT, GOLD, BG = palette.TEXT, palette.GOLD, palette.BG
 PANEL_BG = palette.SURFACE
 MUTED = 0.72                    # secondary text in the panel (>= 4.5:1, tested)
@@ -21,6 +23,9 @@ CSS = f"""<style>
 [data-testid="stColumn"]:has(.st-key-home-panel) {{
   flex: 0 0 min({PANEL_SHARE}%, {PANEL_MAX}px) !important;
   width: min({PANEL_SHARE}%, {PANEL_MAX}px) !important; }}
+[data-testid="stColumn"]:has(.home-wide) {{
+  flex: 0 0 min({CASE_PANEL_SHARE}%, {CASE_PANEL_MAX}px) !important;
+  width: min({CASE_PANEL_SHARE}%, {CASE_PANEL_MAX}px) !important; }}
 .st-key-home-panel {{
   background: {PANEL_BG}; border: 1px solid {rgba(TEXT, 0.08)}; border-radius: 22px;
   padding: 16px 18px 14px; gap: 10px; overflow: hidden; flex-wrap: nowrap !important;
@@ -90,4 +95,11 @@ CSS = f"""<style>
 .home-timeline .what {{ font-size: 13.5px; color: {rgba(TEXT, MUTED)}; display: block; }}
 .home-timeline li.evidence {{ border-left: 3px solid {EVIDENCE_BAR}; padding-left: 10px; }}
 .home-timeline li.hypothesis {{ color: {TEXT}; }}
+
+/* a case: actions (T5) */
+.st-key-home-actions {{ gap: 8px; }}
+.st-key-home-actions button {{ border-radius: 999px !important; }}
+.st-key-home-close-form, .st-key-home-reopen-form {{ background: {palette.SURFACE2};
+  border: 1px solid {rgba(TEXT, 0.1)}; border-radius: 14px; padding: 12px 14px; gap: 8px; }}
+.home-flash {{ color: {TEXT}; border-left: 3px solid {GOLD}; padding-left: 10px; }}
 </style>"""

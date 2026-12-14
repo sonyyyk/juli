@@ -4,7 +4,9 @@ Left, a panel with a switch «Розмова | Інциденти N»:
 - Розмова: the ordinary JULI chat (General Chat, D6: it never writes to memory);
 - Інциденти: the open incidents and «+ Відкрити новий інцидент» (the user opens a case: the only
   write of this page, through ``MemoryRepository.open_incident``, as ``incident open``);
-- a case: its chronology from memory, read-only (LLM suggestions come with M5).
+- a case: its chronology from memory and the actions of its status (M5b, T5): «Почати
+  розслідування», «Закрити…» (resolved / unresolved, a summary, a supported hypothesis as the
+  cause), «Відкрити знову…» (with a reason), all as the user through ``MemoryRepository``.
 Right, the memory graph (``app.ui.home_graph``: one component, mounted once) with the strip
 of values; it refreshes every 10 s from the same reading as the monitoring page. That is the
 page's only refresh: the graph's JS asks for it while the page is seen (none while hidden or
@@ -22,6 +24,7 @@ from app.core.database import ensure_schema, get_schema_version
 from app.memory import home_view
 from app.memory.host_context import collect_host_context
 from app.memory.map.reader import MemoryMapError, MemoryReader
+from app.memory.errors import InvalidTransition, InvariantViolation, MemoryModelError
 from app.memory.repository import MemoryRepository
 from app.tools.registry import get_tool
 from app.ui import headline as headline_module
@@ -50,6 +53,17 @@ def memory() -> tuple[list, list, list]:
             reader.knowledge_items()
     except MemoryMapError:
         return [], [], []
+
+
+def flash(text: str) -> None:
+    """A message shown once, on the next run (after a button's callback)."""
+    st.session_state.home_flash = text
+
+
+def show_flash() -> None:
+    text = st.session_state.pop("home_flash", None)
+    if text:
+        st.html(f'<div class="home-note home-flash">{escape(text)}</div>')
 
 
 def show_panel(name: str, case: str | None = None) -> None:
@@ -205,9 +219,113 @@ def case_panel(case_id: str | None) -> None:
     status = home_view.INCIDENT_STATUS_TEXT.get(incident.status, incident.status)
     st.html(f'<div class="home-case-title">{escape(incident.title)}</div>'
             f'<span class="home-badge">{escape(status)}</span>')
+    case_actions_bar(incident, records.hypotheses)
     with st.container(key="home-scroll"):
         st.html(timeline_html(home_view.case_timeline(records), incident.symptom_text))
     st.html(f'<div class="home-note">{home_view.CASE_CHAT_LATER}</div>')
+
+
+# --- the actions of a case (T5) ---------------------------------------------------------------
+
+def case_actions_bar(incident, hypotheses: list) -> home_view.CaseActions:
+    pending = (len(MemoryRepository().list_proposals(incident.id, status="pending"))
+               if incident.status == "investigating" else 0)
+    actions = home_view.case_actions(incident.status, hypotheses, pending)
+    show_flash()
+    with st.container(key="home-actions"):
+        if actions.start:
+            st.button("Почати розслідування", key="case_start", type="primary",
+                      on_click=start_case, args=(incident.id,))
+        if actions.close:
+            if st.session_state.get("home_closing") == incident.id:
+                close_form(incident.id, actions)
+            else:
+                st.button("Закрити…", key="case_close", on_click=st.session_state.update,
+                          kwargs={"home_closing": incident.id})
+        if actions.reopen:
+            if st.session_state.get("home_reopening") == incident.id:
+                reopen_form(incident.id)
+            else:
+                st.button("Відкрити знову…", key="case_reopen", on_click=st.session_state.update,
+                          kwargs={"home_reopening": incident.id})
+    return actions
+
+
+def close_form(case_id: str, actions: home_view.CaseActions) -> None:
+    with st.container(key="home-close-form"):
+        outcome = st.radio("Результат", ("resolved", "unresolved"), key="close_outcome",
+                           horizontal=True,
+                           format_func={"resolved": "Вирішено", "unresolved": "Не вирішено"}.get)
+        st.text_area("Підсумок", key="close_summary", height=80, max_chars=2000,
+                     placeholder="Що знайшли або зробили")
+        cause = None
+        if outcome == "resolved" and actions.root_causes:
+            choices = [None] + [item_id for item_id, _ in actions.root_causes]
+            texts = dict(actions.root_causes)
+            if "close_cause" not in st.session_state:
+                st.session_state.close_cause = actions.default_root_cause
+            cause = st.selectbox("Причина (підтверджена гіпотеза)", choices, key="close_cause",
+                                 format_func=lambda key: texts.get(key, "— не вказувати —"))
+        if outcome == "resolved" and cause is None:
+            st.html(f'<div class="home-note">{escape(home_view.NO_ROOT_CAUSE_HINT)}</div>')
+        if actions.pending:
+            words = home_view.plural(actions.pending, "пропозиція JULI, що чекає",
+                                     "пропозиції JULI, що чекають", "пропозицій JULI, що чекають")
+            st.html(f'<div class="home-note">{actions.pending} {words} рішення, стануть '
+                    "застарілими.</div>")
+        with st.container(horizontal=True):
+            st.button("Закрити інцидент", key="close_confirm", type="primary",
+                      on_click=close_case, args=(case_id,))
+            st.button("Скасувати", key="close_cancel", type="tertiary", on_click=cancel_forms)
+
+
+def reopen_form(case_id: str) -> None:
+    with st.container(key="home-reopen-form"):
+        st.text_input("Чому відкриваєте знову", key="reopen_reason", max_chars=500)
+        with st.container(horizontal=True):
+            st.button("Відкрити знову", key="reopen_confirm", type="primary",
+                      on_click=reopen_case, args=(case_id,))
+            st.button("Скасувати", key="reopen_cancel", type="tertiary", on_click=cancel_forms)
+
+
+def cancel_forms() -> None:
+    for key in ("home_closing", "home_reopening", "close_outcome", "close_summary",
+                "close_cause", "reopen_reason"):
+        st.session_state.pop(key, None)
+
+
+def start_case(case_id: str) -> None:
+    _change_case(case_id, "investigating")
+
+
+def close_case(case_id: str) -> None:
+    summary = (st.session_state.get("close_summary") or "").strip()
+    if not summary:
+        flash("Напишіть підсумок: що знайшли або зробили.")
+        return
+    outcome = st.session_state.get("close_outcome", "resolved")
+    cause = st.session_state.get("close_cause") if outcome == "resolved" else None
+    if _change_case(case_id, outcome, resolution_summary=summary,
+                    root_cause_hypothesis_id=cause):
+        cancel_forms()
+
+
+def reopen_case(case_id: str) -> None:
+    reason = (st.session_state.get("reopen_reason") or "").strip()
+    if not reason:
+        flash("Напишіть, чому відкриваєте інцидент знову.")
+        return
+    if _change_case(case_id, "investigating", reason=reason):
+        cancel_forms()
+
+
+def _change_case(case_id: str, status: str, **changes) -> bool:
+    try:
+        MemoryRepository().change_incident_status(case_id, status, actor="user", **changes)
+    except (InvalidTransition, InvariantViolation, MemoryModelError, ValueError) as error:
+        flash(f"Не вдалося: {error}")
+        return False
+    return True
 
 
 def timeline_html(entries: list[home_view.Entry], symptom: str) -> str:
@@ -255,6 +373,7 @@ def page() -> None:
         tabs(len(cases))
         panel = st.session_state.home_panel
         if panel == "case":
+            st.html('<span class="home-wide"></span>')  # the column is wider for a case
             case_panel(st.session_state.home_case)
         elif panel == "cases":
             cases_panel(cases)
