@@ -8,7 +8,11 @@ hypotheses and links evidence to them; the hypothesis rules (``rule``) then set
 ``testing`` / ``supported`` / ``refuted``; only the user concludes a hypothesis
 as ``inconclusive``, refutes a link, or retests a hypothesis. Only transitions
 allowed by the specification are possible; each one is written to
-``memory_events`` by the repository. No LLM is involved.
+``memory_events`` by the repository.
+
+``chat`` (M5a) is the only command that asks the LLM: one turn of the incident
+chat, whose proposals the user then accepts or rejects (``proposals``,
+``accept``, ``reject``). The LLM never changes anything by itself.
 """
 
 import argparse
@@ -40,7 +44,8 @@ def add_incident_parser(
     """Register ``incident`` and its subcommands on the main parser."""
     incident = subparsers.add_parser("incident", help="open, inspect and close incidents")
     commands = incident.add_subparsers(dest="incident_command", required=True,
-                                       metavar="{open,start,list,show,close,reopen,check,observe,hypothesis,link}")
+                                       metavar="{open,start,list,show,close,reopen,check,observe,hypothesis,link,"
+                                               "chat,proposals,accept,reject}")
 
     def command(name: str, help_text: str, handler) -> argparse.ArgumentParser:
         parser = commands.add_parser(name, help=help_text)
@@ -132,6 +137,29 @@ def add_incident_parser(
                       help="make a link the consistency guard refuses because it contradicts "
                            "the stored evidence; recorded as OVERRIDE with your reason")
     link.set_defaults(link_parser=link)
+
+    chatted = command("chat", "ask JULI about an incident under investigation; JULI answers "
+                      "and may propose hypotheses, checks and links (nothing is applied)", _chat)
+    chatted.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+    chatted.add_argument("message", help="your message")
+
+    listed_proposals = command("proposals", "list JULI's proposals for an incident", _proposals)
+    listed_proposals.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+    listed_proposals.add_argument("--all", action="store_true",
+                                  help="all proposals, not only pending ones")
+    listed_proposals.add_argument("--stats", action="store_true",
+                                  help="counts for the incident: turns, parse results, "
+                                       "proposals, shares, median latency")
+
+    accepted = command("accept", "accept a pending proposal: the record is made now (a "
+                       "proposed check runs its read tool now)", _accept)
+    accepted.add_argument("proposal", help="proposal id or a unique prefix (8+ characters)")
+    accepted.add_argument("--reason", help="why you agree (required for a link the evidence "
+                                           "cannot confirm)")
+
+    rejected = command("reject", "reject a pending proposal", _reject)
+    rejected.add_argument("proposal", help="proposal id or a unique prefix (8+ characters)")
+    rejected.add_argument("--reason", required=True, help="why you reject it")
 
     observe = command("observe", "add monitoring data to an incident under investigation as "
                       "observations (source snapshot)", _observe)
@@ -309,6 +337,155 @@ def _link(args: argparse.Namespace, repository: MemoryRepository) -> int:
         print(f"  check: {outcome.consistency.result}: {_line(outcome.consistency.reason)}")
     print(format_rule_outcome(outcome))
     return 0
+
+
+def _make_chat(repository: MemoryRepository):
+    """The incident chat with the configured local model (replaced in tests)."""
+    from app.agent.incident_chat import IncidentChat
+
+    return IncidentChat(repository=repository)
+
+
+def _chat(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    incident_id = repository.resolve_incident_id(args.id)
+    message = _required(args.message, "message")
+    print("JULI is thinking...", file=sys.stderr)
+    turn = _make_chat(repository).handle(incident_id, message)
+    latency = (turn.answer.usage or {}).get("latency_ms")
+    print(f"JULI: {turn.answer.content}")
+    if turn.answer.parse_status != "ok":
+        print(f"  ({turn.answer.parse_status}; no proposals)")
+    aliases = _aliases(repository, incident_id)
+    for number, proposal in enumerate(turn.proposals, start=1):
+        print(format_proposal(proposal, aliases, label=f"P{number}"))
+    if any(p.status == "pending" for p in turn.proposals):
+        print("Next: main.py incident accept <proposal> [--reason ...] | "
+              "main.py incident reject <proposal> --reason ...")
+    if latency is not None:
+        print(f"({turn.answer.model}, {latency / 1000:.1f} s)")
+    return 0
+
+
+def _proposals(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    incident_id = repository.resolve_incident_id(args.id)
+    if args.stats:
+        print(format_stats(repository.proposal_stats(incident_id)))
+        return 0
+    proposals = repository.list_proposals(incident_id, status=None if args.all else "pending")
+    if not proposals:
+        print("No proposals." if args.all else "No pending proposals.")
+        return 0
+    aliases = _aliases(repository, incident_id)
+    for proposal in proposals:
+        print(format_proposal(proposal, aliases))
+    return 0
+
+
+def _accept(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    proposal_id = repository.resolve_id("llm_proposal", args.proposal)
+    try:
+        outcome = repository.accept_proposal(proposal_id, actor=ACTOR, reason=args.reason)
+    except InconsistentLink as error:
+        print(f"Refused: {error}", file=sys.stderr)
+        print(f"Reject it: main.py incident reject {proposal_id[:13]} --reason ...",
+              file=sys.stderr)
+        return 1
+    proposal = outcome.proposal
+    if outcome.record is None:
+        print(f"Proposal {proposal.id}: {proposal.status} by {proposal.decided_by} "
+              f"({_line(proposal.decision_reason or '')})")
+        return 1
+    print(f"Proposal {proposal.id}: accepted")
+    if proposal.kind == "hypothesis":
+        print(f"Added hypothesis {outcome.record.id} (origin llm, proposed)")
+        print(f"Claim: {format_claim(outcome.record.claim)}")
+    elif proposal.kind == "link":
+        print(f"Linked {outcome.record.id}: {outcome.record.src_id} {outcome.record.relation} "
+              f"{outcome.record.dst_id} (asserted by user)")
+        print(format_rule_outcome(outcome.rules))
+    elif outcome.check is not None:
+        print(format_check(outcome.check, show_payload=False))
+    else:
+        print(f"Check {outcome.record.id} was already run for this proposal; not run again")
+    return 0
+
+
+def _reject(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    proposal_id = repository.resolve_id("llm_proposal", args.proposal)
+    proposal = repository.reject_proposal(proposal_id, actor=ACTOR,
+                                          reason=_required(args.reason, "--reason"))
+    print(f"Proposal {proposal.id}: rejected ({_line(proposal.decision_reason or '')})")
+    return 0
+
+
+def _aliases(repository: MemoryRepository, incident_id: str) -> dict[str, str]:
+    """id -> alias, as the model saw them."""
+    from app.memory.proposals import build_alias_map
+
+    mapping = build_alias_map(repository.list_for_incident("observation", incident_id),
+                              repository.list_for_incident("hypothesis", incident_id),
+                              repository.list_for_incident("diagnostic_action", incident_id),
+                              repository.list_for_incident("evidence", incident_id))
+    return {record_id: alias for alias, record_id in mapping.ids.items()}
+
+
+CONSISTENCY_MARK = {"consistent": "[ok] consistent with the evidence",
+                    "not_checkable": "[?] not checkable: needs your reason to accept",
+                    "inconsistent": "[x] contradicts the evidence: can only be rejected"}
+
+
+def format_proposal(proposal, aliases: dict[str, str], label: str | None = None) -> str:
+    payload = proposal.payload
+
+    def name(record_id):
+        return aliases.get(record_id, record_id) if record_id else "none"
+
+    head = f"{label + ' ' if label else ''}{proposal.id}  {proposal.kind:<10}  {proposal.status}"
+    if proposal.status != "pending":
+        head += f" by {proposal.decided_by}"
+    lines = [head]
+    if proposal.kind == "hypothesis":
+        lines.append(f"    {json.dumps(payload.get('statement', ''), ensure_ascii=False)}")
+        if payload.get("statement_uk"):
+            lines.append(f"    uk (machine translation): {_line(payload['statement_uk'])}")
+        lines.append(f"    claim: {format_claim(payload.get('claim'))}")
+    elif proposal.kind == "check":
+        tests = payload.get("hypothesis_id")
+        lines.append(f"    {payload.get('tool')}{_params(payload.get('parameters') or {})}"
+                     f"{'  tests ' + name(tests) if tests else ''}")
+    else:
+        lines.append(f"    {name(payload.get('evidence_id'))} {payload.get('relation')} "
+                     f"{name(payload.get('hypothesis_id'))}")
+    if proposal.consistency:
+        lines.append(f"    {CONSISTENCY_MARK[proposal.consistency]}: "
+                     f"{_line(proposal.consistency_reason or '')}")
+    if proposal.rationale:
+        lines.append(f"    why: {_line(proposal.rationale)}")
+    if proposal.status != "pending" and proposal.decision_reason:
+        lines.append(f"    decision: {_line(proposal.decision_reason)}")
+    if proposal.result_id:
+        lines.append(f"    made: {proposal.result_id}")
+    return "\n".join(lines)
+
+
+def format_stats(stats: dict) -> str:
+    def counts(values: dict) -> str:
+        return ", ".join(f"{key} {value}" for key, value in values.items()) or "none"
+
+    def share(value) -> str:
+        return "n/a" if value is None else f"{value * 100:.0f}%"
+
+    latency = stats["median_latency_ms"]
+    return "\n".join([
+        f"Turns:        {stats['turns']} ({counts(stats['parse_status'])})",
+        f"Proposals:    {stats['proposals']} ({counts(stats['by_kind'])})",
+        f"Validation:   {counts(stats['validation'])}; valid {share(stats['valid_share'])}",
+        f"Status:       {counts(stats['status'])}; accepted of valid "
+        f"{share(stats['accepted_share_of_valid'])}",
+        f"Consistency:  {counts(stats['consistency'])} (inconsistent links are caught by "
+        "the guard)" if stats["consistency"] else "Consistency:  no link proposals",
+        f"Median latency: {'n/a' if latency is None else f'{latency / 1000:.1f} s'}",
+    ])
 
 
 def _observe(args: argparse.Namespace, repository: MemoryRepository) -> int:
