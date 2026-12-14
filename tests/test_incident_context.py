@@ -37,9 +37,14 @@ def test_context_shows_records_by_alias(cpu):
     assert "  E1 (check A1 list_top_processes, fresh, " in text
     assert "  A1 list_top_processes succeeded, by user" in text
     assert '  E1 supports H2 (user, why: "20 yes on top")' in text
-    assert "  list_top_processes: sort_by (cpu|memory, optional); limit (1..50, optional)" in text
-    assert "  get_process_info: pid (integer)" in text
-    assert "  get_cpu_usage: no parameters" in text
+    assert ("  list_top_processes returns: the N processes with the highest CPU (over 1 s, "
+            "100% = one core) or resident memory: pid, name, status, CPU percent, memory; "
+            "parameters: sort_by (cpu|memory, optional); limit (1..50, optional)") in text
+    assert "  get_process_info returns: one process: " in text and "parameters: pid (integer)" in text
+    assert ("  get_system_state returns: CPU, memory and disk usage percent together; nothing "
+            "else; parameters: none") in text
+    assert ("JULI does not measure: temperature, fan speed, battery, power draw, GPU load, "
+            "CPU frequency, disk health (SMART), logs, services, containers.") in text
     assert "hyp_" not in text and "ev_" not in text  # no uuids for the model
     assert context.aliases.ids == {"H1": chrome.id, "H2": yes.id,
                                    "A1": repo.list_for_incident("diagnostic_action",
@@ -67,7 +72,7 @@ def records_with(repo, incident_id, observations, events):
         hypotheses=repo.list_for_incident("hypothesis", incident_id),
         actions=repo.list_for_incident("diagnostic_action", incident_id),
         evidence=repo.list_for_incident("evidence", incident_id), links=[], link_reasons={},
-        events=events, read_tools={"get_cpu_usage": {}})
+        events=events, read_tools={"get_cpu_usage": {"returns": "CPU percent"}})
     return context_records
 
 
@@ -102,3 +107,15 @@ def test_default_limit_and_env(cpu, monkeypatch):
     monkeypatch.setenv("JULI_INCIDENT_CONTEXT_MAX_CHARS", "lots")
     with pytest.raises(ValueError, match="JULI_INCIDENT_CONTEXT_MAX_CHARS"):
         load_incident_context(repo, incident.id)
+
+
+def test_every_read_tool_says_what_it_returns_and_nothing_unmeasured():
+    from app.agent.incident_context import NOT_MEASURED
+    from app.memory.diagnostics import read_tool_names
+    from app.tools.registry import get_tool_metadata
+
+    for name in read_tool_names():
+        returns = get_tool_metadata(name).get("returns")
+        assert isinstance(returns, str) and returns.strip(), name
+        for thing in NOT_MEASURED:
+            assert thing.split(" (")[0].lower() not in returns.lower(), (name, thing)

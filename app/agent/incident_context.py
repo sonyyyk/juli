@@ -24,6 +24,10 @@ from app.memory.proposals import (
 )
 
 DEFAULT_INCIDENT_CONTEXT_MAX_CHARS = 6000
+# What no read tool measures (M5b: a model claimed that get_system_state checks "cooling and
+# sensors"). A test keeps this list apart from what the tools return.
+NOT_MEASURED = ("temperature", "fan speed", "battery", "power draw", "GPU load",
+                "CPU frequency", "disk health (SMART)", "logs", "services", "containers")
 OMITTED = "  ({count} older {what} omitted)"
 
 
@@ -46,7 +50,7 @@ class IncidentRecords:
     links: list[Any]                       # live evidence -> hypothesis links
     link_reasons: dict[str, str | None]    # relation id -> why
     events: list[Any]
-    read_tools: dict[str, dict[str, Any]]  # tool name -> parameter metadata
+    read_tools: dict[str, dict[str, Any]]  # tool name -> its registry metadata
 
 
 def get_incident_context_max_chars() -> int:
@@ -76,8 +80,7 @@ def load_incident_context(repository, incident_id: str,
         links=links,
         link_reasons={key: value.get("why") for key, value in reasons.items()},
         events=repository.list_incident_events(incident_id),
-        read_tools={name: (get_tool_metadata(name) or {}).get("parameters") or {}
-                    for name in read_tool_names()},
+        read_tools={name: get_tool_metadata(name) or {} for name in read_tool_names()},
     )
     return build_incident_context(records, max_chars)
 
@@ -104,8 +107,9 @@ def build_incident_context(records: IncidentRecords,
     ]
     events = [_event(aliases, item) for item in records.events]
     tools = ("Read tools you may propose (put only the name in \"tool\" and the "
-             "parameters in \"parameters\"):\n" + "\n".join(
-                 _tool(name, spec) for name, spec in records.read_tools.items()))
+             "parameters in \"parameters\"); each returns only what is listed:\n"
+             + "\n".join(_tool(name, spec) for name, spec in records.read_tools.items())
+             + "\nJULI does not measure: " + ", ".join(NOT_MEASURED) + ".")
 
     def render(event_lines: list[str], dropped_events: int, observation_lines: list[str],
                dropped_observations: int) -> str:
@@ -192,9 +196,9 @@ def _event(aliases: AliasMap, item) -> str:
     return f"  {_time(item.at)} {name} {item.event}{change} by {item.actor}"
 
 
-def _tool(name: str, spec: dict[str, Any]) -> str:
+def _tool(name: str, metadata: dict[str, Any]) -> str:
     parameters = []
-    for key, details in spec.items():
+    for key, details in (metadata.get("parameters") or {}).items():
         if details.get("choices"):
             kind = "|".join(details["choices"])
         elif details.get("type") == "integer" and "minimum" in details:
@@ -203,7 +207,9 @@ def _tool(name: str, spec: dict[str, Any]) -> str:
             kind = str(details.get("type", "value"))
         optional = "" if details.get("required") else ", optional"
         parameters.append(f"{key} ({kind}{optional})")
-    return f"  {name}: " + ("; ".join(parameters) if parameters else "no parameters")
+    returns = metadata.get("returns") or metadata.get("description") or ""
+    return (f"  {name} returns: {returns}; parameters: "
+            + ("; ".join(parameters) if parameters else "none"))
 
 
 def _params(parameters: dict[str, Any]) -> str:

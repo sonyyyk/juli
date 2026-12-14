@@ -29,42 +29,51 @@ TOOL_METADATA: dict[str, dict[str, Any]] = {
     "get_cpu_usage": {
         "category": "system",
         "description": "Read current CPU usage.",
+        "returns": "overall CPU usage in percent (all cores together)",
         "operation": "read",
         "parameters": {},
     },
     "get_memory_usage": {
         "category": "system",
         "description": "Read current memory usage.",
+        "returns": "RAM total, used and available bytes and usage percent",
         "operation": "read",
         "parameters": {},
     },
     "get_disk_usage": {
         "category": "system",
         "description": "Read disk usage for the root filesystem.",
+        "returns": "total, used and free bytes and usage percent of the root filesystem",
         "operation": "read",
         "parameters": {},
     },
     "get_system_state": {
         "category": "system",
         "description": "Collect CPU, memory, and disk usage.",
+        "returns": "CPU, memory and disk usage percent together; nothing else",
         "operation": "read",
         "parameters": {},
     },
     "get_system_pressure": {
         "category": "system",
         "description": "Read Linux CPU, memory, and I/O pressure metrics.",
+        "returns": "Linux PSI: the share of time tasks waited for CPU, memory or I/O "
+                   "(avg10, avg60, avg300)",
         "operation": "read",
         "parameters": {},
     },
     "list_processes": {
         "category": "processes",
         "description": "List accessible system processes.",
+        "returns": "pid, name, status and resident memory of every accessible process (no CPU)",
         "operation": "read",
         "parameters": {},
     },
     "list_top_processes": {
         "category": "processes",
         "description": "List the processes with the highest CPU (measured over 1 s) or memory use.",
+        "returns": "the N processes with the highest CPU (over 1 s, 100% = one core) or "
+                   "resident memory: pid, name, status, CPU percent, memory",
         "operation": "read",
         "parameters": {
             "sort_by": {
@@ -85,6 +94,8 @@ TOOL_METADATA: dict[str, dict[str, Any]] = {
     "get_process_info": {
         "category": "processes",
         "description": "Read details about a process by PID (CPU measured over 1 s).",
+        "returns": "one process: name, status, CPU percent (over 1 s), resident and "
+                   "virtual memory, start time",
         "operation": "read",
         "parameters": {
             "pid": {
@@ -98,6 +109,8 @@ TOOL_METADATA: dict[str, dict[str, Any]] = {
         "category": "network",
         "description": "Read cumulative network I/O counters of non-loopback interfaces "
                        "and their link speed (a rate needs two readings).",
+        "returns": "cumulative bytes, packets, errors and drops sent and received, "
+                   "interfaces that are up and their link speed",
         "operation": "read",
         "parameters": {},
     },

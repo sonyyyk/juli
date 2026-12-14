@@ -216,3 +216,20 @@ def test_the_prompt_keeps_the_name_rule_and_says_llm_only_proposes():
     assert "Never expand it" in INCIDENT_SYSTEM_PROMPT
     assert "You only propose" in INCIDENT_SYSTEM_PROMPT
     assert "never by you" in INCIDENT_SYSTEM_PROMPT
+
+
+def test_the_prompt_grounds_answers_and_asks_for_hypotheses():
+    assert "with\ntheir values" in INCIDENT_SYSTEM_PROMPT
+    assert "If the incident has no hypotheses yet, propose one or two hypotheses" in \
+        INCIDENT_SYSTEM_PROMPT
+    assert "Describe a tool only as its \"returns\" says" in INCIDENT_SYSTEM_PROMPT
+    assert "JULI does not measure" in INCIDENT_SYSTEM_PROMPT
+
+
+def test_the_model_sees_what_tools_return_and_what_juli_cannot_measure(cpu):
+    repo, incident, *_ = cpu
+    juli, provider = chat(repo, {"reply": "Температуру JULI не вимірює.", "proposals": []})
+    juli.handle(incident.id, "Яка температура процесора?")
+    context = provider.calls[0]["messages"][1]["content"]
+    assert "get_system_state returns: CPU, memory and disk usage percent together" in context
+    assert "JULI does not measure: temperature, fan speed" in context
