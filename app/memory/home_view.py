@@ -3,10 +3,12 @@
 - the open incidents (``open`` / ``investigating``) for the "Інциденти N" list and counter;
 - the cards of the memory graph: hypotheses (testing first) and knowledge, up to six,
   identical statements of several cases merged into one card ("×2 · 2 інциденти");
-- a case's chronology: observations, hypotheses, checks -> results -> evidence.
+- a case's chronology: observations, hypotheses, checks -> results -> evidence;
+- a case's chat with JULI and the cards of its proposals (M5b), and which actions the
+  case offers (start, close, reopen).
 
-Everything comes from read-only records (``app.memory.map.reader``). Nothing here
-writes, and LLM suggestions are not shown (that is M5).
+Everything comes from records the page has read. Nothing here writes: the page calls
+``MemoryRepository`` when the user presses a button.
 """
 
 from dataclasses import dataclass, field
@@ -35,7 +37,40 @@ EMPTY_HINTS = (
     "Перевірки й докази інциденту зберігаються в пам'яті і з'єднуються з цим знаком.",
     "Підтверджене знання з минулих інцидентів теж буде тут.",
 )
-CASE_CHAT_LATER = "Розмова в інциденті з'явиться в наступному етапі"
+
+# --- M5b: the case chat and its proposal cards ---------------------------------------------------
+KIND_TEXT = {"hypothesis": "Гіпотеза", "check": "Перевірка", "link": "Зв'язок"}
+# The consistency guard's verdict as a status badge of the palette (app.palette.HYPOTHESIS_STYLE):
+# ? and ✗ differ in the fill too, not only in the mark.
+CONSISTENCY_BADGE = {
+    "consistent": ("supported", "✓", "узгоджено з доказом"),
+    "not_checkable": ("testing", "?", "потрібне ваше пояснення"),
+    "inconsistent": ("refuted", "✗", "суперечить доказу"),
+}
+PROPOSAL_STATUS_TEXT = {"pending": "чекає на вас", "accepted": "прийнято",
+                        "rejected": "відхилено", "expired": "застаріла"}
+RESULT_TEXT = {"hypothesis": "гіпотезу додано", "diagnostic_action": "перевірку виконано",
+               "memory_relation": "зв'язок додано"}
+TOOL_TEXT = {
+    "get_cpu_usage": "Навантаження CPU",
+    "get_memory_usage": "Використання пам'яті",
+    "get_disk_usage": "Заповненість диска",
+    "get_system_state": "CPU, пам'ять і диск разом",
+    "get_system_pressure": "Тиск ресурсів (PSI)",
+    "list_processes": "Список процесів",
+    "list_top_processes": "Топ процесів",
+    "get_process_info": "Відомості про процес",
+    "get_network_io": "Мережевий трафік",
+}
+RESOURCE_TEXT = {"cpu": "CPU", "memory": "пам'яті", "disk": "диска"}
+PARSE_NOTE = "Відповідь не вдалося перевірити, тому пропозицій немає."
+CHAT_NOTE = {
+    "open": "Почніть розслідування, щоб говорити з JULI про цю справу.",
+    "resolved": "Справу закрито. Відкрийте її знову, щоб продовжити розмову.",
+    "unresolved": "Справу закрито. Відкрийте її знову, щоб продовжити розмову.",
+}
+CASE_CHAT_LATER = "Розмова в інциденті з'явиться в наступному етапі"  # until the chat (commit 3)
+NO_ROOT_CAUSE_HINT = "Без причини M6 не створить перевіреного знання з цієї справи."
 
 
 @dataclass(frozen=True)
@@ -69,6 +104,49 @@ class Card:
         if self.count < 2:
             return ""
         return f"×{self.count} · {self.cases} {plural(self.cases, 'інцидент', 'інциденти', 'інцидентів')}"
+
+
+@dataclass
+class ProposalCard:
+    """One proposal of JULI as the page shows it, with what the user may do now."""
+
+    id: str
+    kind: str
+    kind_text: str                 # Гіпотеза / Перевірка / Зв'язок
+    text: str                      # Ukrainian when there is a translation
+    original: str = ""             # the English original under it, small
+    details: list[str] = field(default_factory=list)
+    why: str = ""
+    badge: tuple[str, str, str] | None = None   # (palette status, mark, words) for links
+    badge_reason: str = ""         # what the guard found (English, deterministic)
+    status: str = "pending"
+    status_text: str = ""
+    decision: str = ""             # for a decided proposal
+    can_accept: bool = False
+    needs_reason: bool = False     # accept only with the user's reason (not checkable)
+    can_reject: bool = False
+
+
+@dataclass
+class ChatItem:
+    role: str                      # user / assistant
+    text: str
+    note: str = ""                 # e.g. the answer could not be checked
+    cards: list[ProposalCard] = field(default_factory=list)
+
+
+@dataclass
+class CaseActions:
+    """What a case offers in its current status (T5)."""
+
+    start: bool = False
+    close: bool = False
+    reopen: bool = False
+    chat: bool = False
+    chat_note: str = ""
+    root_causes: list[tuple[str, str]] = field(default_factory=list)  # supported: (id, text)
+    default_root_cause: str | None = None
+    pending: int = 0               # proposals that expire when the case closes
 
 
 @dataclass
@@ -237,3 +315,103 @@ def _moment(value: str) -> datetime:
         return parse_utc(value)
     except (TypeError, ValueError):
         return datetime.min.replace(tzinfo=parse_utc("2000-01-01T00:00:00+00:00").tzinfo)
+
+
+# --- M5b: the case chat --------------------------------------------------------------------------
+
+def case_actions(status: str, hypotheses: list, pending: int = 0) -> CaseActions:
+    """The buttons of a case. Closing as resolved may name a supported hypothesis of this
+    case as the cause (C14); when there is exactly one, it is the default."""
+    supported = [(item.id, short(item.statement, 80)) for item in hypotheses
+                 if item.status == "supported"]
+    return CaseActions(
+        start=status == "open", close=status == "investigating",
+        reopen=status in ("resolved", "unresolved"), chat=status == "investigating",
+        chat_note=CHAT_NOTE.get(status, ""), root_causes=supported,
+        default_root_cause=supported[0][0] if len(supported) == 1 else None, pending=pending)
+
+
+def chat_items(messages: list, proposals: list, hypotheses: list, evidence: list) -> list[ChatItem]:
+    """The chat of a case, oldest first; each answer of JULI with the cards of its proposals."""
+    by_message: dict[str, list] = {}
+    for proposal in proposals:
+        by_message.setdefault(proposal.message_id, []).append(proposal)
+    statements = {item.id: item.statement for item in hypotheses}
+    summaries = {item.id: item.summary for item in evidence}
+    items = []
+    for message in messages:
+        note = PARSE_NOTE if message.parse_status in ("invalid_json", "schema_error") else ""
+        cards = [proposal_card(item, statements, summaries)
+                 for item in by_message.get(message.id, [])]
+        items.append(ChatItem(message.role, message.content, note, cards))
+    return items
+
+
+def proposal_card(proposal, statements: dict[str, str], summaries: dict[str, str]) -> ProposalCard:
+    payload = proposal.payload
+    card = ProposalCard(id=proposal.id, kind=proposal.kind,
+                        kind_text=KIND_TEXT.get(proposal.kind, proposal.kind), text="",
+                        why=proposal.rationale or "", status=proposal.status,
+                        status_text=PROPOSAL_STATUS_TEXT.get(proposal.status, proposal.status))
+    if proposal.kind == "hypothesis":
+        english = payload.get("statement") or ""
+        ukrainian = payload.get("statement_uk") or ""
+        card.text, card.original = (ukrainian, english) if ukrainian else (english, "")
+        claim = claim_text(payload.get("claim"))
+        if claim:
+            card.details.append(claim)
+    elif proposal.kind == "check":
+        tool = payload.get("tool") or "?"
+        parameters = payload.get("parameters") or {}
+        shown = ", ".join(f"{key}={value}" for key, value in parameters.items())
+        card.text = TOOL_TEXT.get(tool, tool)
+        card.original = f"{tool}({shown})"
+        if payload.get("hypothesis_id") in statements:
+            card.details.append(f"для гіпотези «{short(statements[payload['hypothesis_id']], 70)}»")
+    else:
+        evidence = summaries.get(payload.get("evidence_id"))
+        statement = statements.get(payload.get("hypothesis_id"))
+        verb = {"supports": "підтримує", "contradicts": "спростовує"}.get(
+            payload.get("relation"), "?")
+        card.text = (f"доказ «{short(evidence, 80) if evidence else '?'}» {verb} гіпотезу "
+                     f"«{short(statement, 70) if statement else '?'}»")
+        if proposal.consistency in CONSISTENCY_BADGE:
+            card.badge = CONSISTENCY_BADGE[proposal.consistency]
+            card.badge_reason = proposal.consistency_reason or ""
+    if proposal.status == "pending":
+        inconsistent = proposal.consistency == "inconsistent"
+        card.can_accept = not inconsistent
+        card.needs_reason = proposal.consistency == "not_checkable"
+        card.can_reject = True
+    else:
+        card.decision = decision_text(proposal)
+    return card
+
+
+def decision_text(proposal) -> str:
+    """What happened to a decided proposal, in plain words."""
+    reason = proposal.decision_reason or ""
+    if proposal.status == "accepted":
+        return f"прийнято · {RESULT_TEXT.get(proposal.result_type, 'зроблено')}"
+    if proposal.status == "expired":
+        return "застаріла: справу закрито"
+    if proposal.decided_by == "rule":
+        if reason.startswith("stale"):
+            return "застаріла: справа змінилася, поки ви вирішували"
+        return f"непридатна: {short(reason, 120)}"
+    return f"відхилено: {short(reason, 120)}" if reason else "відхилено"
+
+
+def claim_text(claim: dict | None) -> str:
+    """«перевірне твердження: найбільше CPU використовує «yes»»."""
+    if not claim:
+        return ""
+    resource = RESOURCE_TEXT.get(claim.get("resource"), claim.get("resource"))
+    if claim.get("type") == "top_process":
+        return f"перевірне твердження: найбільше {resource} використовує «{claim.get('process')}»"
+    if claim.get("type") == "resource_above":
+        threshold = claim.get("threshold")
+        if isinstance(threshold, float) and threshold.is_integer():
+            threshold = int(threshold)
+        return f"перевірне твердження: використання {resource} ≥ {threshold}%"
+    return ""
