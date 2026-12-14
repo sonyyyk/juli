@@ -46,16 +46,16 @@ The memory layer, the main research subject, is specified in
 [`docs/MEMORY_DATA_MODEL_v1.md`](docs/MEMORY_DATA_MODEL_v1.md) and is at step
 **M5a of M7**: incidents, observations, read checks, hypotheses, evidence links
 and automatic hypothesis status rules work, and the incident chat works from the
-terminal: the local model proposes hypotheses, checks and evidence links, code
-validates them, and only the user accepts them (M5a; schema version 3). The
-chat on the Home page (M5b) and translations of English statements (M5c) are not
-ready. JULI's general chat does not use memory.
+terminal and on the Home page: the local model proposes hypotheses, checks and
+evidence links, code validates them, and only the user accepts them (M5a, M5b;
+schema version 3). Translations of English statements (M5c) are not ready.
+JULI's general chat does not use memory.
 
 | | What |
 |---|---|
-| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · M5a incident chat in the terminal: LLM proposals with validation, a consistency guard for evidence links and a proposal journal · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup · data privacy: private data folder, sanitizing of everything written to memory, snapshot and backup retention (off by default), optional database encryption (SQLCipher, `main.py db ...`) |
+| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · M5a–M5b incident chat in the terminal and on Home: LLM proposals with validation, a consistency guard for evidence links, a proposal journal, proposal cards with accept / reject, and start / close / reopen buttons · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup · data privacy: private data folder, sanitizing of everything written to memory, snapshot and backup retention (off by default), optional database encryption (SQLCipher, `main.py db ...`) |
 | **Partial** | Tool layer: 3 of 7 planned categories (System, Processes, Network); Services, Containers, Filesystem and Logs have no tools yet · Monitoring: no baseline detection, USE Method or Four Golden Signals; PSI is read live, not stored · Chat sees the monitoring context only; the model cannot call tools |
-| **Not yet** | Memory steps M5b–M7: incident chat on the Home page (next step), translated statements (M5c), consolidation into knowledge, retrieval · automatic anomaly → incident transition · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner · the Settings page (the gear in the header is a placeholder) |
+| **Not yet** | Memory steps M5c–M7: translated statements (M5c, next step), consolidation into knowledge, retrieval · automatic anomaly → incident transition · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner · the Settings page (the gear in the header is a placeholder) |
 
 ## How the memory works
 
@@ -131,9 +131,14 @@ network you must change that file deliberately.
   - *Розмова* is the ordinary JULI chat over the monitoring context. It never
     writes to memory.
   - *Інциденти* lists the open incidents. **«+ Відкрити новий інцидент»** opens
-    one (the only write on this page, the same as `incident open`). An incident
-    shows its status and chronology, read-only; chat inside an incident is in
-    the terminal for now (`incident chat`, M5a) and comes to this page with M5b.
+    one (the same as `incident open`). An incident shows its status, its
+    chronology and the buttons of its status: **«Почати розслідування»**,
+    **«Закрити…»** (resolved / unresolved, a summary, optionally a supported
+    hypothesis as the cause) and **«Відкрити знову…»** (with a reason). While
+    it is investigated, **«Запитайте JULI про цю справу»** is the incident chat
+    (M5b): JULI's proposals appear as cards (Гіпотеза / Перевірка / Зв'язок, with
+    ✓ / ? / ✗ from the consistency guard for links); **«Прийняти»** makes the
+    record (a check runs its read tool only then), **«Відхилити»** asks why.
 
   On the right, the memory graph: hypothesis cards from memory around the J mark
   (✓ supported, ✗ refuted), and a strip of current CPU, memory, disk and network
