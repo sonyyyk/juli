@@ -101,5 +101,21 @@ CSS = f"""<style>
 .st-key-home-actions button {{ border-radius: 999px !important; }}
 .st-key-home-close-form, .st-key-home-reopen-form {{ background: {palette.SURFACE2};
   border: 1px solid {rgba(TEXT, 0.1)}; border-radius: 14px; padding: 12px 14px; gap: 8px; }}
+/* the case chat and proposal cards (M5b) */
+.home-section {{ font-size: 13.5px; color: {rgba(TEXT, MUTED)}; text-transform: uppercase;
+  letter-spacing: .06em; margin-top: 8px; border-top: 1px solid {palette.BORDER}; padding-top: 10px; }}
+[class*="st-key-prop-"] {{ background: {palette.SURFACE2}; border: 1px solid {palette.BORDER};
+  border-radius: 14px; padding: 10px 12px; gap: 6px; margin-left: 8px; }}
+.home-prop-head {{ display: flex; justify-content: space-between; font-size: 13.5px;
+  color: {rgba(TEXT, MUTED)}; text-transform: uppercase; letter-spacing: .05em; }}
+.home-prop-state.pending {{ color: {GOLD}; }}
+.home-prop-text {{ font-size: 16px; line-height: 1.45; color: {TEXT}; }}
+.home-prop-original {{ font-size: 13.5px; line-height: 1.4; color: {rgba(TEXT, MUTED)}; }}
+.home-prop-detail {{ font-size: 14.5px; line-height: 1.4; color: {rgba(TEXT, MUTED)}; }}
+.home-prop-decision {{ font-size: 14.5px; color: {TEXT}; }}
+.home-mark {{ display: inline-block; font-size: 14px; padding: 2px 10px; border-radius: 999px; }}
+.home-mark.supported {{ background: {palette.HYPOTHESIS_STYLE["supported"][0]}; border: 1px solid {palette.HYPOTHESIS_STYLE["supported"][1]}; color: {palette.HYPOTHESIS_STYLE["supported"][2]}; }}
+.home-mark.testing {{ background: {palette.HYPOTHESIS_STYLE["testing"][0]}; border: 1px solid {palette.HYPOTHESIS_STYLE["testing"][1]}; color: {palette.HYPOTHESIS_STYLE["testing"][2]}; }}
+.home-mark.refuted {{ background: {palette.HYPOTHESIS_STYLE["refuted"][0]}; border: 1px solid {palette.HYPOTHESIS_STYLE["refuted"][1]}; color: {palette.HYPOTHESIS_STYLE["refuted"][2]}; }}
 .home-flash {{ color: {TEXT}; border-left: 3px solid {GOLD}; padding-left: 10px; }}
 </style>"""

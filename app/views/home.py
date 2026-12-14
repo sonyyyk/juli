@@ -6,7 +6,11 @@ Left, a panel with a switch «Розмова | Інциденти N»:
   write of this page, through ``MemoryRepository.open_incident``, as ``incident open``);
 - a case: its chronology from memory and the actions of its status (M5b, T5): «Почати
   розслідування», «Закрити…» (resolved / unresolved, a summary, a supported hypothesis as the
-  cause), «Відкрити знову…» (with a reason), all as the user through ``MemoryRepository``.
+  cause), «Відкрити знову…» (with a reason), all as the user through ``MemoryRepository``;
+  and, while it is investigated, the case chat (M5b): JULI answers and proposes, the user
+  accepts or rejects each proposal on its card. The chat and the cards are read from the
+  database on every run (``incident_messages``, ``llm_proposals``): a turn is stored before
+  anything is shown, so no rerun or refresh loses it (R-Streamlit).
 Right, the memory graph (``app.ui.home_graph``: one component, mounted once) with the strip
 of values; it refreshes every 10 s from the same reading as the monitoring page. That is the
 page's only refresh: the graph's JS asks for it while the page is seen (none while hidden or
@@ -24,7 +28,9 @@ from app.core.database import ensure_schema, get_schema_version
 from app.memory import home_view
 from app.memory.host_context import collect_host_context
 from app.memory.map.reader import MemoryMapError, MemoryReader
-from app.memory.errors import InvalidTransition, InvariantViolation, MemoryModelError
+from app.memory.errors import (
+    InconsistentLink, InvalidTransition, InvariantViolation, MemoryModelError, ProposalDecided,
+)
 from app.memory.repository import MemoryRepository
 from app.tools.registry import get_tool
 from app.ui import headline as headline_module
@@ -219,10 +225,128 @@ def case_panel(case_id: str | None) -> None:
     status = home_view.INCIDENT_STATUS_TEXT.get(incident.status, incident.status)
     st.html(f'<div class="home-case-title">{escape(incident.title)}</div>'
             f'<span class="home-badge">{escape(status)}</span>')
-    case_actions_bar(incident, records.hypotheses)
-    with st.container(key="home-scroll"):
+    actions = case_actions_bar(incident, records.hypotheses)
+    repository = MemoryRepository()
+    scroll = st.container(key="home-scroll")
+    with scroll:
         st.html(timeline_html(home_view.case_timeline(records), incident.symptom_text))
-    st.html(f'<div class="home-note">{home_view.CASE_CHAT_LATER}</div>')
+        items = home_view.chat_items(repository.list_messages(incident.id),
+                                     repository.list_proposals(incident.id),
+                                     records.hypotheses, records.evidence)
+        if items:
+            st.html('<div class="home-section">Розмова з JULI</div>')
+        for item in items:
+            show_case_message(item)
+    if not actions.chat:
+        st.html(f'<div class="home-note">{escape(actions.chat_note)}</div>')
+        return
+    prompt = st.chat_input("Запитайте JULI про цю справу", key="case_input")
+    if prompt:
+        with scroll:
+            show_case_message(home_view.ChatItem("user", prompt))
+            with st.spinner("JULI думає…"):
+                # No st.* inside: the message and the answer are stored before they are shown.
+                try:
+                    incident_chat().handle(incident.id, prompt)
+                except (InvalidTransition, MemoryModelError, ValueError) as error:
+                    flash(f"Не вдалося: {error}")
+        st.rerun()
+
+
+# --- the case chat (M5b) ----------------------------------------------------------------------
+
+def incident_chat():
+    """The incident chat with the local model (tests put their own in the session)."""
+    from app.agent.incident_chat import IncidentChat
+
+    return st.session_state.get("juli_incident_chat") or IncidentChat()
+
+
+def show_case_message(item: home_view.ChatItem) -> None:
+    with st.chat_message(item.role):
+        st.markdown(item.text)
+        if item.note:
+            st.html(f'<div class="home-note">{escape(item.note)}</div>')
+    for card in item.cards:
+        proposal_card(card)
+
+
+def proposal_card(card: home_view.ProposalCard) -> None:
+    with st.container(key=f"prop-{card.id}"):
+        st.html(card_html(card))
+        if not (card.can_accept or card.can_reject):
+            return
+        rejecting = st.session_state.get("home_rejecting") == card.id
+        if card.needs_reason and not rejecting:
+            st.text_input("Чому ви згодні", key=f"why-{card.id}", max_chars=500)
+        if rejecting:
+            st.text_input("Чому відхиляєте", key=f"reject-why-{card.id}", max_chars=500)
+        with st.container(horizontal=True):
+            if rejecting:
+                st.button("Відхилити", key=f"reject-confirm-{card.id}", type="primary",
+                          on_click=reject_proposal, args=(card.id,))
+                st.button("Скасувати", key=f"reject-cancel-{card.id}", type="tertiary",
+                          on_click=st.session_state.pop, args=("home_rejecting", None))
+                return
+            if card.can_accept:
+                reason = (st.session_state.get(f"why-{card.id}") or "").strip()
+                label = "Прийняти й перевірити" if card.kind == "check" else "Прийняти"
+                st.button(label, key=f"accept-{card.id}", type="primary",
+                          disabled=card.needs_reason and not reason,
+                          on_click=accept_proposal, args=(card.id,))
+            st.button("Відхилити", key=f"reject-{card.id}", type="tertiary",
+                      on_click=st.session_state.update, kwargs={"home_rejecting": card.id})
+
+
+def card_html(card: home_view.ProposalCard) -> str:
+    parts = [f'<div class="home-prop-head"><span>{escape(card.kind_text)}</span>'
+             f'<span class="home-prop-state {card.status}">{escape(card.status_text)}</span></div>',
+             f'<div class="home-prop-text">{escape(card.text)}</div>']
+    if card.original:
+        parts.append(f'<div class="home-prop-original">{escape(card.original)}</div>')
+    parts += [f'<div class="home-prop-detail">{escape(line)}</div>' for line in card.details]
+    if card.badge:
+        style, mark, words = card.badge
+        parts.append(f'<div class="home-prop-badge"><span class="home-mark {style}">'
+                     f'{mark} {escape(words)}</span></div>')
+        if card.badge_reason:
+            parts.append(f'<div class="home-prop-original">{escape(card.badge_reason)}</div>')
+    if card.why:
+        parts.append(f'<div class="home-prop-detail">чому: {escape(card.why)}</div>')
+    if card.decision:
+        parts.append(f'<div class="home-prop-decision">{escape(card.decision)}</div>')
+    return f'<div class="home-prop {card.status}">' + "".join(parts) + "</div>"
+
+
+def accept_proposal(proposal_id: str) -> None:
+    reason = (st.session_state.get(f"why-{proposal_id}") or "").strip() or None
+    try:
+        outcome = MemoryRepository().accept_proposal(proposal_id, actor="user", reason=reason)
+    except ProposalDecided:
+        flash("Цю пропозицію вже вирішено.")
+        return
+    except InconsistentLink:
+        flash("Цей зв'язок суперечить доказу, його можна лише відхилити.")
+        return
+    except (MemoryModelError, ValueError) as error:
+        flash(f"Не вдалося прийняти: {error}")
+        return
+    if outcome.record is None:
+        flash("Пропозиція застаріла: справа змінилася, поки ви вирішували.")
+
+
+def reject_proposal(proposal_id: str) -> None:
+    reason = (st.session_state.get(f"reject-why-{proposal_id}") or "").strip()
+    if not reason:
+        flash("Напишіть, чому відхиляєте пропозицію.")
+        return
+    try:
+        MemoryRepository().reject_proposal(proposal_id, actor="user", reason=reason)
+    except ProposalDecided:
+        flash("Цю пропозицію вже вирішено.")
+    except (MemoryModelError, ValueError) as error:
+        flash(f"Не вдалося відхилити: {error}")
+    st.session_state.pop("home_rejecting", None)
 
 
 # --- the actions of a case (T5) ---------------------------------------------------------------

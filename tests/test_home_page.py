@@ -156,9 +156,8 @@ def test_a_case_shows_its_chronology_without_a_chat_field(monkeypatch):
     page = html(app)
     assert "← усі інциденти" in [button.label for button in app.button]
     assert "доказ · list_top_processes:" in page and "підтримує гіпотезу" in page
-    assert "Розмова в інциденті з&#x27;явиться в наступному етапі" in page or \
-        "Розмова в інциденті з'явиться в наступному етапі" in page
-    assert not app.chat_input  # no field until the case chat exists (M5)
+    assert "Справу закрито. Відкрийте її знову" in page  # the demo case is resolved
+    assert not app.chat_input  # the case chat is only for a case under investigation (M5b)
     assert memory_rows() == before  # reading a case writes nothing
 
 

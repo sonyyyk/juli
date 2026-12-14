@@ -153,3 +153,154 @@ def test_cancel_closes_the_form(cpu, repo):
     button(app, "close_cancel").click().run()
     assert "close_confirm" not in keys(app) and "case_close" in keys(app)
     assert repo.get("incident", incident.id).status == "investigating"
+
+
+# --- the case chat and proposal cards -------------------------------------------------------------
+
+def chat_with(*answers):
+    from app.agent.incident_chat import IncidentChat
+    from test_incident_chat import Clock, FakeProvider
+
+    provider = FakeProvider(*answers)
+    return IncidentChat(provider=provider, repository=MemoryRepository(), clock=Clock(),
+                        monitoring_provider=lambda: {}), provider
+
+
+ANSWER = {"reply": "Зверху yes, Chrome у топі немає.", "proposals": [
+    {"kind": "hypothesis", "statement": "Snap updates load the CPU",
+     "statement_uk": "Оновлення snap навантажують CPU", "claim": None, "rationale": "буває"},
+    {"kind": "link", "evidence": "E1", "relation": "supports", "hypothesis": "H1",
+     "rationale": "приманка"},
+    {"kind": "check", "tool": "get_cpu_usage", "parameters": {}, "hypothesis": None,
+     "rationale": "загальне навантаження"},
+]}
+
+
+def chat_turn(incident_id, answer=ANSWER):
+    chat, provider = chat_with(answer)
+    app = page(incident_id, juli_incident_chat=chat)
+    app.chat_input(key="case_input").set_value("Чи винен Chrome?").run()
+    assert not app.exception
+    return app, provider
+
+
+def proposals(repo, incident_id):
+    return {p.kind: p for p in repo.list_proposals(incident_id)}
+
+
+def test_open_and_closed_cases_have_no_chat_field(repo, cpu):
+    incident = repo.open_incident("Fan is loud", "Шумить", actor="user")
+    app = page(incident.id)
+    assert not app.chat_input and "Почніть розслідування" in html(app)
+    investigating, *_ = cpu
+    assert page(investigating.id).chat_input(key="case_input") is not None
+
+
+def test_a_turn_is_stored_and_shown_with_cards(cpu, repo):
+    incident, *_ = cpu
+    app, provider = chat_turn(incident.id)
+    assert len(provider.calls) == 1
+    messages = repo.list_messages(incident.id)
+    assert [(m.role, m.content) for m in messages] == [
+        ("user", "Чи винен Chrome?"), ("assistant", "Зверху yes, Chrome у топі немає.")]
+    shown = html(app)
+    assert "Розмова з JULI" in shown
+    assert "Оновлення snap навантажують CPU" in shown and "Snap updates load the CPU" in shown
+    assert "✗ суперечить доказу" in shown and "home-mark refuted" in shown
+    assert "Навантаження CPU" in shown and "get_cpu_usage()" in shown
+    assert "Зверху yes, Chrome у топі немає." in [m.value for m in app.markdown]
+    found = proposals(repo, incident.id)
+    link = found["link"]
+    assert f"accept-{link.id}" not in keys(app) and f"reject-{link.id}" in keys(app)
+    assert f"accept-{found['hypothesis'].id}" in keys(app)
+
+
+def test_history_comes_back_from_the_database(cpu, repo):
+    incident, *_ = cpu
+    chat_turn(incident.id)
+    fresh = page(incident.id)  # a new session: nothing in session_state
+    assert "Оновлення snap навантажують CPU" in html(fresh)
+    assert "Зверху yes, Chrome у топі немає." in [m.value for m in fresh.markdown]
+
+
+def test_accept_a_hypothesis(cpu, repo):
+    incident, *_ = cpu
+    app, _ = chat_turn(incident.id)
+    hypothesis = proposals(repo, incident.id)["hypothesis"]
+    button(app, f"accept-{hypothesis.id}").click().run()
+    assert not app.exception
+    created = [h for h in repo.list_for_incident("hypothesis", incident.id)
+               if h.statement == "Snap updates load the CPU"]
+    assert len(created) == 1 and created[0].origin == "llm"
+    assert "прийнято · гіпотезу додано" in html(app)
+    assert f"accept-{hypothesis.id}" not in keys(app)
+
+
+def test_reject_needs_a_reason(cpu, repo):
+    incident, *_ = cpu
+    app, _ = chat_turn(incident.id)
+    link = proposals(repo, incident.id)["link"]
+    button(app, f"reject-{link.id}").click().run()
+    button(app, f"reject-confirm-{link.id}").click().run()
+    assert "Напишіть, чому відхиляєте" in html(app)
+    assert repo.get("llm_proposal", link.id).status == "pending"
+    assert f"reject-confirm-{link.id}" in keys(app)  # the form stays open
+    app.text_input(key=f"reject-why-{link.id}").input("Chrome is not there")
+    button(app, f"reject-confirm-{link.id}").click().run()
+    decided = repo.get("llm_proposal", link.id)
+    assert (decided.status, decided.decided_by, decided.decision_reason) == (
+        "rejected", "user", "Chrome is not there")
+    assert "відхилено: Chrome is not there" in html(app)
+
+
+def test_a_check_runs_only_after_the_click(cpu, repo, monkeypatch):
+    from app.tools import registry
+
+    calls = []
+    monkeypatch.setitem(registry.TOOL_REGISTRY, "get_cpu_usage", lambda: calls.append(1) or {
+        "tool": "get_cpu_usage", "status": "success", "data": {"usage_percent": 97.0},
+        "error": None})
+    incident, *_ = cpu
+    app, _ = chat_turn(incident.id)
+    check = proposals(repo, incident.id)["check"]
+    assert calls == []
+    button(app, f"accept-{check.id}").click().run()
+    assert calls == [1]
+    assert repo.get("llm_proposal", check.id).result_type == "diagnostic_action"
+    assert "прийнято · перевірку виконано" in html(app)
+
+
+def test_a_link_that_cannot_be_checked_needs_the_users_reason(cpu, repo):
+    incident, evidence, chrome, yes = cpu
+    plain = repo.propose_hypothesis(incident.id, "Something loads the CPU", actor="user")
+    app, _ = chat_turn(incident.id, {"reply": "Може бути.", "proposals": [
+        {"kind": "link", "evidence": "E1", "relation": "supports", "hypothesis": "H3",
+         "rationale": "навантаження видно"}]})
+    [link] = repo.list_proposals(incident.id)
+    assert "? потрібне ваше пояснення" in html(app) and "home-mark testing" in html(app)
+    assert button(app, f"accept-{link.id}").disabled
+    app.text_input(key=f"why-{link.id}").input("The load is visible in E1").run()
+    assert not button(app, f"accept-{link.id}").disabled
+    button(app, f"accept-{link.id}").click().run()
+    assert repo.get("llm_proposal", link.id).status == "accepted"
+    assert repo.get("hypothesis", plain.id).status == "supported"
+
+
+def test_buttons_are_idempotent(cpu, repo):
+    incident, *_ = cpu
+    app, _ = chat_turn(incident.id)
+    hypothesis = proposals(repo, incident.id)["hypothesis"]
+    repo.reject_proposal(hypothesis.id, actor="user", reason="decided elsewhere")  # e.g. CLI
+    events = repo.list_events()
+    button(app, f"accept-{hypothesis.id}").click().run()
+    assert not app.exception
+    assert "Цю пропозицію вже вирішено." in html(app)
+    assert repo.list_events() == events
+    assert repo.get("llm_proposal", hypothesis.id).status == "rejected"
+
+
+def test_a_failed_model_answer_is_kept_and_explained(cpu, repo):
+    incident, *_ = cpu
+    app, _ = chat_turn(incident.id, '{"reply": "обірвано')
+    assert "Відповідь не вдалося перевірити" in html(app)
+    assert repo.list_messages(incident.id)[-1].parse_status == "invalid_json"
