@@ -53,7 +53,7 @@ Candidate scientific contributions:
 
 ## Implementation status
 
-Snapshot after Stage 0, memory steps M1–M4.1, the Memory Map, the desktop app, the Collector timer, the brand, Home v3 and the data privacy layers incl. database encryption (updated 2026-12-13). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
+Snapshot after Stage 0, memory steps M1–M5a, the Memory Map, the desktop app, the Collector timer, the brand, Home v3 and the data privacy layers incl. database encryption (updated 2026-12-13; M5a added 2026-12-14). This is a snapshot, not a guarantee about the current checkout; inspect the code before relying on it. Never assume an architectural specification means a component is implemented. Test status must be verified by running the tests when appropriate.
 
 Implemented:
 
@@ -95,7 +95,8 @@ Partially implemented:
 Not implemented:
 
 - Incident Management (Significance Evaluation → Incident).
-- Memory steps M5–M7 (not started; M5 Incident Chat is the next step): Incident Chat (D6), Evaluation and Consolidation, retrieval. The M1 repository already has low-level methods for them (`create_knowledge`, `list_recommendable_knowledge`, …); chat does not write to memory.
+- Memory step M5a (`docs/memory_m5_spec.md`, `docs/memory_m5a_report.md`, 2026-12-14): schema version 3 (`incident_messages`, `llm_proposals` = the proposal journal C16, `translations` created for M5c, `hypotheses.claim`). `app/memory/claims.py` (top_process / resource_above), `app/memory/consistency.py` (consistency guard in `_insert_relation`: no path writes an inconsistent evidence link; only the user overrides via `link_evidence(override=True)`, event reason `OVERRIDE: …`), `app/memory/proposals.py` (schema, aliases, validation), repository `add_message` / `record_turn` / `accept_proposal` / `reject_proposal` / `_expire_pending` (on close, same transaction) / `proposal_stats`; `propose_hypothesis` requires an investigating incident (K5); closing needs a summary and reopening a reason in the repository. `app/agent/incident_context.py`, `app/agent/incident_chat.py` (`think=False`, Ollama `format` = per-kind schema with the read tools as enum, `JULI_INCIDENT_NUM_PREDICT`). CLI `incident chat / proposals [--all] [--stats] / accept / reject`, `hypothesis add --claim`, `link --override`. The LLM only proposes; the user accepts.
+- Memory steps M5b–M7 (not started; M5b, the incident chat on Home, is next): incident chat UI and proposal cards (M5b), translations (M5c), Evaluation and Consolidation (M6), retrieval (M7). The M1 repository already has low-level methods for them (`create_knowledge`, `list_recommendable_knowledge`, …); the general chat does not write to memory.
 - Outcome, Evaluation, and Knowledge Extraction.
 - Action Tools and the Risk Analyzer (human approval for HIGH / CRITICAL operations).
 - Diagnostic Planner.

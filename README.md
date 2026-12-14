@@ -44,15 +44,18 @@ Screenshots of 2026-12-13, taken from a copy of a local database.
 
 The memory layer, the main research subject, is specified in
 [`docs/MEMORY_DATA_MODEL_v1.md`](docs/MEMORY_DATA_MODEL_v1.md) and is at step
-**M4.1 of M7**: incidents, observations, read checks, hypotheses, evidence links
-and automatic hypothesis status rules work. JULI's chat does not use or write
-memory yet; the next step, **M5 (Incident Chat)**, is not ready.
+**M5a of M7**: incidents, observations, read checks, hypotheses, evidence links
+and automatic hypothesis status rules work, and the incident chat works from the
+terminal: the local model proposes hypotheses, checks and evidence links, code
+validates them, and only the user accepts them (M5a; schema version 3). The
+chat on the Home page (M5b) and translations of English statements (M5c) are not
+ready. JULI's general chat does not use memory.
 
 | | What |
 |---|---|
-| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup · data privacy: private data folder, sanitizing of everything written to memory, snapshot and backup retention (off by default), optional database encryption (SQLCipher, `main.py db ...`) |
+| **Done** | 9 read-only tools (CPU, memory, disk, system state, Linux PSI, processes, top processes, process info, network I/O) · snapshot Collector with a systemd user timer · monitoring analysis (thresholds, persistent series, PSI, data quality, freshness) · Context Builder and chat with a local model · memory M1–M4.1 (schema, journal, incident CLI, checks, hypotheses, rules, observations from monitoring) · M5a incident chat in the terminal: LLM proposals with validation, a consistency guard for evidence links and a proposal journal · dashboard with three pages: Home (chat, incidents, memory graph), Monitoring (isometric view), Memory (Memory Map: read-only board, Replay, figure export) · desktop app with the J mark · brand palette and local fonts · `JULI_*` configuration · schema migrations with automatic backup · data privacy: private data folder, sanitizing of everything written to memory, snapshot and backup retention (off by default), optional database encryption (SQLCipher, `main.py db ...`) |
 | **Partial** | Tool layer: 3 of 7 planned categories (System, Processes, Network); Services, Containers, Filesystem and Logs have no tools yet · Monitoring: no baseline detection, USE Method or Four Golden Signals; PSI is read live, not stored · Chat sees the monitoring context only; the model cannot call tools |
-| **Not yet** | Memory steps M5–M7: Incident Chat (next step), consolidation into knowledge, retrieval · automatic anomaly → incident transition · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner · the Settings page (the gear in the header is a placeholder) |
+| **Not yet** | Memory steps M5b–M7: incident chat on the Home page (next step), translated statements (M5c), consolidation into knowledge, retrieval · automatic anomaly → incident transition · outcome evaluation and knowledge extraction · action tools and the Risk Analyzer (human approval of HIGH / CRITICAL actions) · diagnostic planner · the Settings page (the gear in the header is a placeholder) |
 
 ## How the memory works
 
@@ -129,8 +132,8 @@ network you must change that file deliberately.
     writes to memory.
   - *Інциденти* lists the open incidents. **«+ Відкрити новий інцидент»** opens
     one (the only write on this page, the same as `incident open`). An incident
-    shows its status and chronology, read-only; chat inside an incident comes
-    with M5.
+    shows its status and chronology, read-only; chat inside an incident is in
+    the terminal for now (`incident chat`, M5a) and comes to this page with M5b.
 
   On the right, the memory graph: hypothesis cards from memory around the J mark
   (✓ supported, ✗ refuted), and a strip of current CPU, memory, disk and network
@@ -201,6 +204,10 @@ characters (`48cfb117` for `inc_48cfb117…`).
 .venv/bin/python main.py incident link <ev> supports <hyp1> --reason "All top-5 CPU processes are 'yes'"
 .venv/bin/python main.py incident link <ev> contradicts <hyp2> --reason "Ollama is not among the top-5"
 
+# 5a. Or ask JULI: it proposes, you decide (M5a)
+.venv/bin/python main.py incident chat <inc> "Яку перевірку зробити, щоб розрізнити гіпотези?"
+.venv/bin/python main.py incident accept <prop>                  # or: reject <prop> --reason "..."
+
 # 6. Look at it and close it
 .venv/bin/python main.py incident show <inc>
 .venv/bin/python main.py incident close <inc> --resolved --summary "Stopped the yes processes"
@@ -218,6 +225,12 @@ More commands:
 | `incident hypothesis conclude <hyp> inconclusive --reason …` | give up on a hypothesis for now |
 | `incident hypothesis retest <hyp> --reason …` | reopen a final hypothesis for testing |
 | `incident link refute <rel> --reason …` | withdraw a wrong link (the rules re-evaluate) |
+| `incident hypothesis add <inc> "…" --claim top_process:cpu:NAME` | a hypothesis with a structured claim (`top_process:cpu\|memory:NAME`, `resource_above:cpu\|memory\|disk:N`) that the consistency guard can check |
+| `incident link … --override --reason …` | make a link the guard refuses because it contradicts the stored evidence; recorded as `OVERRIDE` |
+| `incident chat <inc> "…"` | one turn of the incident chat (only while investigating): JULI's answer and up to 3 proposals; nothing is applied |
+| `incident proposals <inc> [--all] [--stats]` | pending (or all) proposals; `--stats`: turns, parse results, valid / accepted shares, median latency |
+| `incident accept <prop> [--reason …]` | accept a proposal: the record is made now; a proposed check runs its read tool only now |
+| `incident reject <prop> --reason …` | reject a proposal |
 
 Statuses: `open → investigating → resolved | unresolved`, and `reopen` back to
 `investigating`. `open` stores the host context (OS, kernel, architecture,
@@ -227,6 +240,17 @@ Everything written to memory is sanitized (see [Data and privacy](#data-and-priv
 and stored tool output is limited to 64 KiB.
 
 A tool `error` fails the check (exit code 1) and is not evidence.
+
+**Incident chat (M5a).** The model sees the incident with short aliases (H1, E1,
+…), answers in Ukrainian and may propose hypotheses (in English, with an optional
+claim), read checks and evidence links as JSON (Ollama structured output). Code
+validates every proposal; every proposal, even an invalid one, stays in the
+`llm_proposals` journal. The **consistency guard** compares a supports /
+contradicts link with the stored tool result when the hypothesis has a claim: a
+link that contradicts it cannot be accepted, and a manual `incident link` needs
+`--override` (Case study 002, "Chrome"). Closing an incident expires its pending
+proposals. Settings: `JULI_INCIDENT_CONTEXT_MAX_CHARS` (6000),
+`JULI_INCIDENT_NUM_PREDICT` (1024).
 
 ### Memory Map
 
