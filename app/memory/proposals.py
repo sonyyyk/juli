@@ -37,48 +37,72 @@ _ALIAS_TYPES = {"H": "hypothesis", "E": "evidence", "O": "observation", "A": "di
 # Ollama ``format`` (structured output). ``reply`` comes first, so a model that
 # runs out of tokens has at least written the answer. Limits that Ollama may not
 # enforce are checked again in code.
+_CLAIM_SCHEMA: dict[str, Any] = {
+    "anyOf": [
+        {"type": "null"},
+        {"type": "object", "properties": {
+            "type": {"type": "string", "enum": ["top_process"]},
+            "resource": {"type": "string", "enum": ["cpu", "memory"]},
+            "process": {"type": "string"},
+        }, "required": ["type", "resource", "process"]},
+        {"type": "object", "properties": {
+            "type": {"type": "string", "enum": ["resource_above"]},
+            "resource": {"type": "string", "enum": ["cpu", "memory", "disk"]},
+            "threshold": {"type": "number"},
+        }, "required": ["type", "resource", "threshold"]},
+    ],
+}
+# One variant per kind with its own required fields: with one flat object a small
+# model wrote link proposals without evidence or hypothesis (live run, 14.12).
+_ITEM_VARIANTS: list[dict[str, Any]] = [
+    {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["hypothesis"]},
+        "statement": {"type": "string"},
+        "statement_uk": {"type": "string"},
+        "claim": _CLAIM_SCHEMA,
+        "rationale": {"type": "string"},
+    }, "required": ["kind", "statement", "statement_uk", "claim", "rationale"]},
+    {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["check"]},
+        "tool": {"type": "string"},
+        "parameters": {"type": "object"},
+        "hypothesis": {"type": ["string", "null"]},
+        "rationale": {"type": "string"},
+    }, "required": ["kind", "tool", "parameters", "hypothesis", "rationale"]},
+    {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["link"]},
+        "evidence": {"type": "string"},
+        "relation": {"type": "string", "enum": list(LINK_RELATIONS)},
+        "hypothesis": {"type": "string"},
+        "rationale": {"type": "string"},
+    }, "required": ["kind", "evidence", "relation", "hypothesis", "rationale"]},
+]
+
+# Ollama ``format`` (structured output). ``reply`` comes first, so a model that
+# runs out of tokens has at least written the answer. Limits that Ollama may not
+# enforce are checked again in code.
 RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "reply": {"type": "string"},
-        "proposals": {
-            "type": "array",
-            "maxItems": MAX_PROPOSALS,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "kind": {"type": "string", "enum": list(KINDS)},
-                    "statement": {"type": "string"},
-                    "statement_uk": {"type": "string"},
-                    "claim": {
-                        "anyOf": [
-                            {"type": "null"},
-                            {"type": "object", "properties": {
-                                "type": {"type": "string", "enum": ["top_process"]},
-                                "resource": {"type": "string", "enum": ["cpu", "memory"]},
-                                "process": {"type": "string"},
-                            }, "required": ["type", "resource", "process"]},
-                            {"type": "object", "properties": {
-                                "type": {"type": "string", "enum": ["resource_above"]},
-                                "resource": {"type": "string",
-                                             "enum": ["cpu", "memory", "disk"]},
-                                "threshold": {"type": "number"},
-                            }, "required": ["type", "resource", "threshold"]},
-                        ],
-                    },
-                    "tool": {"type": "string"},
-                    "parameters": {"type": "object"},
-                    "evidence": {"type": "string"},
-                    "relation": {"type": "string", "enum": list(LINK_RELATIONS)},
-                    "hypothesis": {"type": ["string", "null"]},
-                    "rationale": {"type": "string"},
-                },
-                "required": ["kind", "rationale"],
-            },
-        },
+        "proposals": {"type": "array", "maxItems": MAX_PROPOSALS,
+                      "items": {"anyOf": _ITEM_VARIANTS}},
     },
     "required": ["reply", "proposals"],
 }
+
+
+def response_schema(read_tools: Iterable[str]) -> dict[str, Any]:
+    """``RESPONSE_SCHEMA`` with the check's ``tool`` limited to these read tool names.
+    Without the list a small model copied call signatures such as ``get_cpu_usage()``
+    into ``tool`` (live run, 14.12)."""
+    import copy
+
+    schema = copy.deepcopy(RESPONSE_SCHEMA)
+    for variant in schema["properties"]["proposals"]["items"]["anyOf"]:
+        if variant["properties"]["kind"]["enum"] == ["check"]:
+            variant["properties"]["tool"] = {"type": "string", "enum": sorted(read_tools)}
+    return schema
 
 
 # --- aliases -------------------------------------------------------------------------------

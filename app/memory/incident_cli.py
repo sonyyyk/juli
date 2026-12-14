@@ -438,7 +438,7 @@ def format_proposal(proposal, aliases: dict[str, str], label: str | None = None)
     payload = proposal.payload
 
     def name(record_id):
-        return aliases.get(record_id, record_id) if record_id else "none"
+        return aliases.get(record_id, record_id) if record_id else "?"
 
     head = f"{label + ' ' if label else ''}{proposal.id}  {proposal.kind:<10}  {proposal.status}"
     if proposal.status != "pending":
@@ -454,8 +454,12 @@ def format_proposal(proposal, aliases: dict[str, str], label: str | None = None)
         lines.append(f"    {payload.get('tool')}{_params(payload.get('parameters') or {})}"
                      f"{'  tests ' + name(tests) if tests else ''}")
     else:
-        lines.append(f"    {name(payload.get('evidence_id'))} {payload.get('relation')} "
-                     f"{name(payload.get('hypothesis_id'))}")
+        written = payload.get("aliases") or {}  # what the model wrote, if it is unknown
+        evidence = name(payload.get("evidence_id")) if payload.get("evidence_id") else (
+            written.get("evidence") or "?")
+        hypothesis = name(payload.get("hypothesis_id")) if payload.get("hypothesis_id") else (
+            written.get("hypothesis") or "?")
+        lines.append(f"    {evidence} {payload.get('relation') or '?'} {hypothesis}")
     if proposal.consistency:
         lines.append(f"    {CONSISTENCY_MARK[proposal.consistency]}: "
                      f"{_line(proposal.consistency_reason or '')}")

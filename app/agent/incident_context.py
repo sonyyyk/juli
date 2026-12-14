@@ -103,8 +103,9 @@ def build_incident_context(records: IncidentRecords,
                            for item in records.links]),
     ]
     events = [_event(aliases, item) for item in records.events]
-    tools = "Read tools you may propose: " + ", ".join(
-        _tool(name, spec) for name, spec in records.read_tools.items())
+    tools = ("Read tools you may propose (put only the name in \"tool\" and the "
+             "parameters in \"parameters\"):\n" + "\n".join(
+                 _tool(name, spec) for name, spec in records.read_tools.items()))
 
     def render(event_lines: list[str], dropped_events: int, observation_lines: list[str],
                dropped_observations: int) -> str:
@@ -200,9 +201,9 @@ def _tool(name: str, spec: dict[str, Any]) -> str:
             kind = f"{details['minimum']}..{details.get('maximum', '')}"
         else:
             kind = str(details.get("type", "value"))
-        optional = "" if details.get("required") else "?"
-        parameters.append(f"{key}{optional}: {kind}")
-    return f"{name}({', '.join(parameters)})"
+        optional = "" if details.get("required") else ", optional"
+        parameters.append(f"{key} ({kind}{optional})")
+    return f"  {name}: " + ("; ".join(parameters) if parameters else "no parameters")
 
 
 def _params(parameters: dict[str, Any]) -> str:

@@ -233,3 +233,25 @@ def test_revalidation_of_a_stored_payload_sees_a_new_link():
     gone = IncidentState(status="investigating", hypotheses=STATE.hypotheses[1:])
     assert [e["code"] for e in validate_payload("link", dict(payload), gone)] == \
         ["unknown_alias"]
+
+
+def test_schema_requires_the_fields_of_each_kind():
+    variants = RESPONSE_SCHEMA["properties"]["proposals"]["items"]["anyOf"]
+    required = {v["properties"]["kind"]["enum"][0]: set(v["required"]) for v in variants}
+    assert required == {
+        "hypothesis": {"kind", "statement", "statement_uk", "claim", "rationale"},
+        "check": {"kind", "tool", "parameters", "hypothesis", "rationale"},
+        "link": {"kind", "evidence", "relation", "hypothesis", "rationale"},
+    }
+
+
+def test_runtime_schema_limits_the_tool_to_read_tools():
+    from app.memory.proposals import response_schema
+
+    schema = response_schema(["list_top_processes", "get_cpu_usage"])
+    [check] = [v for v in schema["properties"]["proposals"]["items"]["anyOf"]
+               if v["properties"]["kind"]["enum"] == ["check"]]
+    assert check["properties"]["tool"] == {"type": "string",
+                                           "enum": ["get_cpu_usage", "list_top_processes"]}
+    assert "enum" not in str(RESPONSE_SCHEMA["properties"]["proposals"]["items"]["anyOf"][1]
+                             ["properties"]["tool"])  # the base schema is not changed

@@ -7,7 +7,7 @@
    monitoring summary (1600 characters) and the last 6 messages of this incident's
    chat from the database (not from process memory);
 3. the model is asked once, without reasoning (``think=False``), for JSON in
-   ``RESPONSE_SCHEMA`` with at most ``JULI_INCIDENT_NUM_PREDICT`` tokens (default
+   ``response_schema`` (the check's tool limited to the read tools) with at most ``JULI_INCIDENT_NUM_PREDICT`` tokens (default
    1024); nothing is retried;
 4. the answer is parsed and every proposal validated (``app.memory.proposals``);
 5. the answer and its proposals are stored in one transaction before anything is
@@ -30,7 +30,7 @@ from app.llm.interface import ChatMessage, LLMProvider, LLMResult
 from app.memory.errors import InvalidTransition
 from app.memory.models import IncidentMessage, LLMProposal
 from app.memory.proposals import (
-    RESPONSE_SCHEMA, parse_model_output, raw_preview, review_proposals,
+    parse_model_output, raw_preview, response_schema, review_proposals,
 )
 from app.memory.repository import MemoryRepository
 
@@ -175,7 +175,10 @@ class IncidentChat:
         from app.llm.interface import LLMError
 
         try:
-            result = self.provider.generate(messages, think=False, format=RESPONSE_SCHEMA,
+            from app.memory.diagnostics import read_tool_names
+
+            result = self.provider.generate(messages, think=False,
+                                            format=response_schema(read_tool_names()),
                                             num_predict=get_incident_num_predict())
         except Exception:  # isolate adapters: a failed turn is stored as llm_error
             logger.exception("LLM provider raised an unexpected error")

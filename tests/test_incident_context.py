@@ -37,8 +37,9 @@ def test_context_shows_records_by_alias(cpu):
     assert "  E1 (check A1 list_top_processes, fresh, " in text
     assert "  A1 list_top_processes succeeded, by user" in text
     assert '  E1 supports H2 (user, why: "20 yes on top")' in text
-    assert "list_top_processes(sort_by?: cpu|memory, limit?: 1..50)" in text
-    assert "get_process_info(pid: integer)" in text
+    assert "  list_top_processes: sort_by (cpu|memory, optional); limit (1..50, optional)" in text
+    assert "  get_process_info: pid (integer)" in text
+    assert "  get_cpu_usage: no parameters" in text
     assert "hyp_" not in text and "ev_" not in text  # no uuids for the model
     assert context.aliases.ids == {"H1": chrome.id, "H2": yes.id,
                                    "A1": repo.list_for_incident("diagnostic_action",

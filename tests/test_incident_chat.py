@@ -11,7 +11,8 @@ from app.agent.incident_chat import (
 )
 from app.llm.interface import LLMError, LLMResult, LLMUsage
 from app.memory.errors import InvalidTransition
-from app.memory.proposals import RESPONSE_SCHEMA
+from app.memory.diagnostics import read_tool_names
+from app.memory.proposals import response_schema
 from test_memory_consistency import CHROME, YES_TOP, top_evidence
 
 pytestmark = BOTH_DB_MODES
@@ -94,7 +95,7 @@ def test_turn_with_proposals(cpu):
     assert len(repo.list_for_incident("diagnostic_action", incident.id)) == 1
 
     [call] = provider.calls
-    assert call["think"] is False and call["format"] == RESPONSE_SCHEMA
+    assert call["think"] is False and call["format"] == response_schema(read_tool_names())
     assert call["num_predict"] == 1024
     roles = [m["role"] for m in call["messages"]]
     assert roles == ["system", "system", "system", "user"]
