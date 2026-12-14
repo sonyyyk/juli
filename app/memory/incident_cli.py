@@ -21,7 +21,7 @@ from app.core.database import ensure_schema, get_schema_version
 from app.memory.claims import format_claim, parse_claim
 from app.memory import monitoring_import
 from app.memory.diagnostics import parse_parameter_pairs, read_tool_names, run_read_check
-from app.memory.errors import InvalidTransition
+from app.memory.errors import InconsistentLink, InvalidTransition
 from app.memory.host_context import collect_host_context
 from app.memory.models import INCIDENT_STATUSES, Incident, parse_utc
 from app.memory.repository import MemoryRepository
@@ -128,6 +128,9 @@ def add_incident_parser(
     link.add_argument("items", nargs="+", metavar="ARG",
                       help="<evidence> supports|contradicts <hypothesis>, or refute <relation>")
     link.add_argument("--reason", help="why you link or refute (required)")
+    link.add_argument("--override", action="store_true",
+                      help="make a link the consistency guard refuses because it contradicts "
+                           "the stored evidence; recorded as OVERRIDE with your reason")
     link.set_defaults(link_parser=link)
 
     observe = command("observe", "add monitoring data to an incident under investigation as "
@@ -290,11 +293,20 @@ def _link(args: argparse.Namespace, repository: MemoryRepository) -> int:
         args.link_parser.error("use: link <evidence> supports|contradicts <hypothesis>")
     evidence_id = repository.resolve_id("evidence", items[0])
     hypothesis_id = repository.resolve_id("hypothesis", items[2])
-    outcome = repository.link_evidence(evidence_id, items[1], hypothesis_id, actor=ACTOR,
-                                       reason=reason)
+    try:
+        outcome = repository.link_evidence(evidence_id, items[1], hypothesis_id, actor=ACTOR,
+                                           reason=reason, override=args.override)
+    except InconsistentLink as error:
+        print(f"Refused: {error}", file=sys.stderr)
+        print("If you are sure, repeat with --override and say why in --reason.",
+              file=sys.stderr)
+        return 1
     print(f"Linked {outcome.relation.id}: {evidence_id} {items[1]} {hypothesis_id} "
           f"(evidential, asserted by user)")
-    print(f"  why: {_line(reason)}")
+    overridden = outcome.consistency is not None and outcome.consistency.result == "inconsistent"
+    print(f"  why: {_line(reason)}{'  (OVERRIDE)' if overridden else ''}")
+    if outcome.consistency is not None:
+        print(f"  check: {outcome.consistency.result}: {_line(outcome.consistency.reason)}")
     print(format_rule_outcome(outcome))
     return 0
 

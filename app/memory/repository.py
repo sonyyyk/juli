@@ -22,7 +22,10 @@ from typing import Any
 from app.core import db_driver
 from app.core.database import get_connection
 from app.memory.claims import check_claim
-from app.memory.errors import ActorNotAllowed, InvalidTransition, InvariantViolation, NotFound
+from app.memory.consistency import INCONSISTENT, LinkConsistency, check_link
+from app.memory.errors import (
+    ActorNotAllowed, InconsistentLink, InvalidTransition, InvariantViolation, NotFound,
+)
 from app.memory.hypothesis_rules import Decision, LinkedEvidence, decide
 from app.memory.ids import new_id
 from app.memory.sanitize import Sanitizer, current_sanitizer
@@ -73,6 +76,8 @@ class RuleOutcome:
     # The rules call for another status, but a final hypothesis moves back only
     # after a new link or by the user (C11).
     blocked: bool = False
+    # M5: what the consistency guard found for the new link (``link_evidence``).
+    consistency: LinkConsistency | None = None
 
 
 # Data hygiene (layer 4): every free-text or JSON field of a memory record passes the
@@ -401,7 +406,7 @@ class MemoryRepository:
 
     def link_evidence(
         self, evidence_id: str, relation: str, hypothesis_id: str, actor: str,
-        reason: str | None = None,
+        reason: str | None = None, override: bool = False,
     ) -> "RuleOutcome":
         """Link evidence to a hypothesis (``supports`` / ``contradicts``, always
         evidential) and apply the hypothesis rules in the same transaction.
@@ -409,6 +414,12 @@ class MemoryRepository:
         Only the user (or a rule) links evidence here: an LLM-asserted link must
         not drive a status through the rules (invariant 3). A new link is the
         new evidence that lets a rule move a final hypothesis back (C11).
+
+        The consistency guard (M5, ``app.memory.consistency``) compares the link with
+        the stored tool result. An ``inconsistent`` link raises ``InconsistentLink``;
+        only the user may still make it, with ``override=True`` and a reason, and the
+        ``linked`` event then records ``OVERRIDE: <reason> [<what the guard found>]``
+        (K1, C16). The outcome carries what the guard found.
         """
         check_create("memory_relation", actor)
         if actor == "llm":
@@ -434,14 +445,39 @@ class MemoryRepository:
                     f"{evidence.id} already {existing['relation']} {hypothesis.id} "
                     f"({existing['id']}); refute that link first to change it"
                 )
+            consistency = self._link_consistency(connection, evidence, relation, hypothesis)
+            overridden = override and consistency.result == INCONSISTENT
+            if overridden:
+                if actor != "user":
+                    raise ActorNotAllowed("only the user may override the consistency guard")
+                reason = f"OVERRIDE: {_required_text(reason, 'reason')} [{consistency.reason}]"
             link = self._insert_relation(connection, now, "evidence", evidence.id, relation,
                                          "evidential", "hypothesis", hypothesis.id, actor,
-                                         "asserted", None, reason)
-            return self._apply_rules(
+                                         "asserted", None, reason, override=overridden)
+            outcome = self._apply_rules(
                 connection, now, hypothesis,
                 trigger=f"new evidence {evidence.id} linked as {relation} ({link.id})",
                 allow_retest=True, relation=link,
             )
+            outcome.consistency = consistency
+            return outcome
+
+    def assess_link(self, evidence_id: str, relation: str, hypothesis_id: str) -> LinkConsistency:
+        """What the consistency guard says about a link, without writing (read only)."""
+        with self._read() as connection:
+            evidence = self._load(connection, "evidence", evidence_id)
+            hypothesis = self._load(connection, "hypothesis", hypothesis_id)
+            return self._link_consistency(connection, evidence, relation, hypothesis)
+
+    def _link_consistency(
+        self, connection: sqlite3.Connection, evidence: Evidence, relation: str,
+        hypothesis: Hypothesis,
+    ) -> LinkConsistency:
+        if evidence.source_type != "tool_result":
+            return check_link(hypothesis.claim, relation, None, None)
+        result = self._load(connection, "tool_result", evidence.source_ref)
+        return check_link(hypothesis.claim, relation, result.tool_name, result.payload,
+                          tool_status=result.status, evidence_quality=evidence.quality)
 
     def refute_evidence_link(self, relation_id: str, actor: str, reason: str) -> "RuleOutcome":
         """Withdraw a supports / contradicts link: it stays, with ``status = refuted``.
@@ -859,7 +895,12 @@ class MemoryRepository:
         self, connection: sqlite3.Connection, now: str, src_type: str, src_id: str,
         relation: str, relation_class: str, dst_type: str, dst_id: str, actor: str,
         status: str, basis_evidence_id: str | None, reason: str | None,
+        override: bool = False,
     ) -> MemoryRelation:
+        """Write a relation with its ``linked`` event. Every evidence -> hypothesis
+        supports / contradicts link, from ``link_evidence`` or ``link``, passes the
+        consistency guard here; only ``override`` (set by ``link_evidence`` for the
+        user) lets an inconsistent one through."""
         relation_record = MemoryRelation(
             id=new_id("memory_relation"),
             src_type=src_type,
@@ -875,8 +916,17 @@ class MemoryRepository:
         )
         if (src_type, src_id) == (dst_type, dst_id):
             raise InvariantViolation("a relation needs two different records")
-        self._load(connection, src_type, src_id)
-        self._load(connection, dst_type, dst_id)
+        source = self._load(connection, src_type, src_id)
+        target = self._load(connection, dst_type, dst_id)
+        if (relation in EVIDENTIAL_RELATIONS and (src_type, dst_type) == ("evidence", "hypothesis")
+                and not override):
+            consistency = self._link_consistency(connection, source, relation, target)
+            if consistency.result == INCONSISTENT:
+                raise InconsistentLink(
+                    f"{src_id} {relation} {dst_id} contradicts the stored evidence: "
+                    f"{consistency.reason}. Only the user can make this link, with an "
+                    "override and a reason"
+                )
         if basis_evidence_id is not None:
             self._load(connection, "evidence", basis_evidence_id)
         _check_causal_basis(relation_record)

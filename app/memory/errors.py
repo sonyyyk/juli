@@ -19,3 +19,9 @@ class ActorNotAllowed(MemoryModelError):
 
 class InvariantViolation(MemoryModelError):
     """The change would break an invariant from section 3 of the specification."""
+
+
+class InconsistentLink(InvariantViolation):
+    """An evidence link contradicts the stored tool result (the M5 consistency guard).
+
+    Only the user may still create it, with ``override`` and a reason."""
