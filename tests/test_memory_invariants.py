@@ -369,6 +369,7 @@ def test_7_every_status_change_writes_one_event(repo, monkeypatch):
     knowledge = repo.create_knowledge("procedure", "Check the journal", actor="rule")
     repo.change_knowledge_status(knowledge.id, "verified", actor="rule")
     repo.change_incident_status(incident.id, "resolved", actor="user",
+                                resolution_summary="Found the cause",
                                 root_cause_hypothesis_id=hypothesis.id)
 
     changes = [(e.entity_type, e.old_value, e.new_value, e.actor)
@@ -470,12 +471,15 @@ def test_c14_root_cause_must_be_a_supported_hypothesis_of_this_incident(repo):
     for candidate in (untested, foreign):
         with pytest.raises(InvariantViolation, match="C14"):
             repo.change_incident_status(incident.id, "resolved", actor="user",
+                                        resolution_summary="Found the cause",
                                         root_cause_hypothesis_id=candidate.id)
     with pytest.raises(InvariantViolation, match="resolving"):
         repo.change_incident_status(incident.id, "unresolved", actor="user",
+                                    resolution_summary="Found the cause",
                                     root_cause_hypothesis_id=supported.id)
 
     resolved = repo.change_incident_status(incident.id, "resolved", actor="user",
+                                           resolution_summary="Found the cause",
                                            root_cause_hypothesis_id=supported.id)
     assert resolved.root_cause_hypothesis_id == supported.id
     assert resolved.closed_at is not None
@@ -484,6 +488,7 @@ def test_c14_root_cause_must_be_a_supported_hypothesis_of_this_incident(repo):
 def test_c14_root_cause_cannot_leave_supported_until_the_incident_is_reopened(repo):
     incident, hypothesis = supported_hypothesis(repo)
     repo.change_incident_status(incident.id, "resolved", actor="user",
+                                resolution_summary="Found the cause",
                                 root_cause_hypothesis_id=hypothesis.id)
     with pytest.raises(InvariantViolation, match="reopen"):
         repo.change_hypothesis_status(hypothesis.id, "testing", actor="user")

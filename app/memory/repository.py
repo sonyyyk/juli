@@ -21,6 +21,7 @@ from typing import Any
 
 from app.core import db_driver
 from app.core.database import get_connection
+from app.memory.claims import check_claim
 from app.memory.errors import ActorNotAllowed, InvalidTransition, InvariantViolation, NotFound
 from app.memory.hypothesis_rules import Decision, LinkedEvidence, decide
 from app.memory.ids import new_id
@@ -182,16 +183,22 @@ class MemoryRepository:
         resolution_summary: str | None = None,
         root_cause_hypothesis_id: str | None = None,
     ) -> Incident:
+        """Move an incident: start (``open -> investigating``), close (``resolved`` /
+        ``unresolved``, with a ``resolution_summary``; for ``resolved`` optionally a
+        supported hypothesis as the root cause, C14) or reopen (with a ``reason``)."""
         with self._write() as (connection, now):
             incident = self._load(connection, "incident", incident_id)
             check_transition("incident", "status", incident.status, new_status, actor)
             changes: dict[str, Any] = {"status": new_status, "updated_at": now}
             event = "status_changed"
             if new_status in INCIDENT_CLOSED:
+                # Closing says what was found; reopening says why (M5b buttons call this
+                # directly, so the checks live here and not only in the CLI).
                 changes["closed_at"] = now
-                if resolution_summary is not None:
-                    changes["resolution_summary"] = resolution_summary
+                changes["resolution_summary"] = _required_text(resolution_summary,
+                                                               "resolution_summary")
             elif incident.status in INCIDENT_CLOSED:
+                reason = _required_text(reason, "reason")
                 # Reopening: the incident is no longer closed and has no accepted root cause.
                 event = "reopened"
                 changes["closed_at"] = None
@@ -314,31 +321,43 @@ class MemoryRepository:
         actor: str,
         origin_knowledge_id: str | None = None,
         reason: str | None = None,
+        claim: dict[str, Any] | None = None,
     ) -> Hypothesis:
         """Record a new hypothesis as ``proposed``.
 
         The origin follows the actor (C7): ``llm`` and ``user`` propose their
         own hypotheses; ``rule`` stands for retrieval and creates
         ``origin = memory`` hypotheses, which need ``origin_knowledge_id``.
+        The incident must be under investigation (K5). ``claim`` is the
+        structured statement the consistency guard checks (``app.memory.claims``).
         """
         check_create("hypothesis", actor)
         with self._write() as (connection, now):
-            self._load(connection, "incident", incident_id)
-            if origin_knowledge_id is not None:
-                self._load(connection, "knowledge", origin_knowledge_id)
-            hypothesis = Hypothesis(
-                id=new_id("hypothesis"),
-                incident_id=incident_id,
-                statement=statement,
-                origin=HYPOTHESIS_ORIGIN_BY_ACTOR[actor],
-                origin_knowledge_id=origin_knowledge_id,
-                status="proposed",
-                created_at=now,
-                updated_at=now,
-            )
-            hypothesis = self._insert(connection, hypothesis)
-            self._event(connection, "hypothesis", hypothesis.id, "created", actor, now,
-                        new="proposed", reason=reason)
+            return self._propose(connection, now, incident_id, statement, actor,
+                                 origin_knowledge_id, reason, claim)
+
+    def _propose(
+        self, connection: sqlite3.Connection, now: str, incident_id: str, statement: str,
+        actor: str, origin_knowledge_id: str | None, reason: str | None,
+        claim: dict[str, Any] | None,
+    ) -> Hypothesis:
+        self._require_investigating(connection, incident_id)
+        if origin_knowledge_id is not None:
+            self._load(connection, "knowledge", origin_knowledge_id)
+        hypothesis = Hypothesis(
+            id=new_id("hypothesis"),
+            incident_id=incident_id,
+            statement=statement,
+            origin=HYPOTHESIS_ORIGIN_BY_ACTOR[actor],
+            origin_knowledge_id=origin_knowledge_id,
+            status="proposed",
+            created_at=now,
+            updated_at=now,
+            claim=check_claim(claim),
+        )
+        hypothesis = self._insert(connection, hypothesis)
+        self._event(connection, "hypothesis", hypothesis.id, "created", actor, now,
+                    new="proposed", reason=reason)
         return hypothesis
 
     def change_hypothesis_status(

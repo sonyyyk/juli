@@ -88,7 +88,8 @@ def test_summaries_count_hypotheses_and_tools(demo, memory_db, repo):
 
 def test_conflict_flag_is_rule_r1a(demo, memory_db):
     repo = demo["repo"]
-    repo.change_incident_status(demo["incident"], "investigating", actor="user")  # reopen
+    repo.change_incident_status(demo["incident"], "investigating", actor="user",
+                                reason="checking again")  # reopen
     hypothesis = repo.propose_hypothesis(demo["incident"], "Mixed evidence", actor="user").id
     repo.link_evidence(demo["evidence"], "supports", hypothesis, actor="user", reason="a")
     assert not MemoryReader(memory_db).incident_summaries()[0].has_conflict
@@ -186,7 +187,8 @@ def test_a_single_observation_is_its_own_node(memory_db, repo):
 
 def test_refuted_link_is_withdrawn_with_its_reason(demo, memory_db):
     repo = demo["repo"]
-    repo.change_incident_status(demo["incident"], "investigating", actor="user")
+    repo.change_incident_status(demo["incident"], "investigating", actor="user",
+                                reason="checking again")
     repo.refute_evidence_link(demo["contradicts"], actor="user", reason="Wrong pid")
 
     graph = build_graph(MemoryReader(memory_db).incident_records(demo["incident"]))

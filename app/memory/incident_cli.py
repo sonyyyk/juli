@@ -18,6 +18,7 @@ import sys
 from typing import Any
 
 from app.core.database import ensure_schema, get_schema_version
+from app.memory.claims import format_claim, parse_claim
 from app.memory import monitoring_import
 from app.memory.diagnostics import parse_parameter_pairs, read_tool_names, run_read_check
 from app.memory.errors import InvalidTransition
@@ -100,6 +101,9 @@ def add_incident_parser(
     added.add_argument("id", help="incident id or a unique prefix (8+ characters)")
     added.add_argument("statement", help="the hypothesis, in English")
     added.add_argument("--reason", help="why you suggest it (optional)")
+    added.add_argument("--claim", metavar="TYPE:RESOURCE:VALUE",
+                       help="what it states, for the consistency guard: "
+                            "top_process:cpu|memory:NAME or resource_above:cpu|memory|disk:N")
 
     hypotheses = hypothesis_command("list", "list the hypotheses of an incident",
                                     _hypothesis_list)
@@ -218,9 +222,12 @@ def _hypothesis_add(args: argparse.Namespace, repository: MemoryRepository) -> i
                                 "added only while it is investigating")
     statement = _required(args.statement, "statement")
     reason = args.reason.strip() if args.reason and args.reason.strip() else None
-    hypothesis = repository.propose_hypothesis(incident_id, statement, actor=ACTOR, reason=reason)
+    claim = parse_claim(args.claim) if args.claim is not None else None
+    hypothesis = repository.propose_hypothesis(incident_id, statement, actor=ACTOR, reason=reason,
+                                               claim=claim)
     print(f"Added hypothesis {hypothesis.id}")
     print(f"Status: {hypothesis.status}, origin {hypothesis.origin}")
+    print(f"Claim: {format_claim(hypothesis.claim)}")
     print(f"Next: main.py incident check {_short(incident_id)} <tool_name> "
           f"--hypothesis {_short(hypothesis.id)}")
     return 0
@@ -243,6 +250,8 @@ def _hypothesis_list(args: argparse.Namespace, repository: MemoryRepository) -> 
     for item, supports, contradicts in rows:
         print(f"{item.id:<{width}}  {item.status:<12}  {item.origin:<6}  {supports:>2}  "
               f"{contradicts:>2}  {_line(item.statement)}")
+        if item.claim:
+            print(f"{'':<{width}}  claim: {format_claim(item.claim)}")
     return 0
 
 
@@ -439,6 +448,8 @@ def format_incident(incident: Incident, observations: list, hypotheses: list,
     for item in hypotheses:
         lines.append(f"  {item.id}  {item.status:<12}  origin {item.origin:<6}  "
                      f"{_line(item.statement)}")
+        if item.claim:
+            lines.append(f"    claim: {format_claim(item.claim)}")
         if item.status_reason:
             lines.append(f"    reason: {_line(item.status_reason)}")
         decision = assessments.get(item.id)
