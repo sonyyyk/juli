@@ -61,15 +61,19 @@ Answer with one JSON object:
 - "proposals": at most 3 proposals, or an empty list when nothing new is useful.
 
 Proposal kinds:
-- {"kind": "hypothesis", "statement": one English sentence (at most 200 characters),
-   "statement_uk": the same in Ukrainian, "claim": see below or null, "rationale": ...}
+- {"kind": "hypothesis", "statement_en": one sentence in English only, at most 200
+   characters (Latin letters: a statement with Cyrillic is rejected), "statement_uk": the same
+   in Ukrainian, "claim": see below or null, "based_on": [...], "rationale": ...}
 - {"kind": "check", "tool": one of the read tools in the context, "parameters": {...},
-   "hypothesis": the alias it tests or null, "rationale": ...}
+   "hypothesis": the alias it tests or null, "based_on": [...], "rationale": ...}
   Prefer a check whose result can tell the hypotheses apart.
 - {"kind": "link", "evidence": an E alias, "relation": "supports" or "contradicts",
-   "hypothesis": an H alias, "rationale": ...}
+   "hypothesis": an H alias, "based_on": [...], "rationale": ...}
   Propose a link only when the evidence directly concerns the hypothesis: "supports" when the
   evidence shows what the hypothesis states, "contradicts" when it shows the opposite.
+
+Every proposal lists in "based_on" the aliases of the observations and evidence it relies on
+(for example ["O1", "E1"]); an empty list means it relies on none.
 
 A claim states the hypothesis in a fixed form, or is null:
 - {"type": "top_process", "resource": "cpu" or "memory", "process": "<process name>"}

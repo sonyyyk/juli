@@ -330,23 +330,27 @@ def case_actions(status: str, hypotheses: list, pending: int = 0) -> CaseActions
         default_root_cause=supported[0][0] if len(supported) == 1 else None, pending=pending)
 
 
-def chat_items(messages: list, proposals: list, hypotheses: list, evidence: list) -> list[ChatItem]:
+def chat_items(messages: list, proposals: list, hypotheses: list, evidence: list,
+               observations: list = ()) -> list[ChatItem]:
     """The chat of a case, oldest first; each answer of JULI with the cards of its proposals."""
     by_message: dict[str, list] = {}
     for proposal in proposals:
         by_message.setdefault(proposal.message_id, []).append(proposal)
     statements = {item.id: item.statement for item in hypotheses}
     summaries = {item.id: item.summary for item in evidence}
+    # what a proposal may be based on: observations, evidence, hypotheses, by id
+    sources = {**{item.id: item.statement for item in observations}, **summaries, **statements}
     items = []
     for message in messages:
         note = PARSE_NOTE if message.parse_status in ("invalid_json", "schema_error") else ""
-        cards = [proposal_card(item, statements, summaries)
+        cards = [proposal_card(item, statements, summaries, sources)
                  for item in by_message.get(message.id, [])]
         items.append(ChatItem(message.role, message.content, note, cards))
     return items
 
 
-def proposal_card(proposal, statements: dict[str, str], summaries: dict[str, str]) -> ProposalCard:
+def proposal_card(proposal, statements: dict[str, str], summaries: dict[str, str],
+                  sources: dict[str, str] | None = None) -> ProposalCard:
     payload = proposal.payload
     card = ProposalCard(id=proposal.id, kind=proposal.kind,
                         kind_text=KIND_TEXT.get(proposal.kind, proposal.kind), text="",
@@ -377,6 +381,10 @@ def proposal_card(proposal, statements: dict[str, str], summaries: dict[str, str
         if proposal.consistency in CONSISTENCY_BADGE:
             card.badge = CONSISTENCY_BADGE[proposal.consistency]
             card.badge_reason = proposal.consistency_reason or ""
+    based_on = [short(sources[item], 60) for item in payload.get("based_on") or []
+                if sources and item in sources]
+    if based_on:
+        card.details.append("на основі: " + "; ".join(based_on))
     if proposal.status == "pending":
         inconsistent = proposal.consistency == "inconsistent"
         card.can_accept = not inconsistent

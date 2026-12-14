@@ -239,9 +239,9 @@ def test_schema_requires_the_fields_of_each_kind():
     variants = RESPONSE_SCHEMA["properties"]["proposals"]["items"]["anyOf"]
     required = {v["properties"]["kind"]["enum"][0]: set(v["required"]) for v in variants}
     assert required == {
-        "hypothesis": {"kind", "statement", "statement_uk", "claim", "rationale"},
-        "check": {"kind", "tool", "parameters", "hypothesis", "rationale"},
-        "link": {"kind", "evidence", "relation", "hypothesis", "rationale"},
+        "hypothesis": {"kind", "statement_en", "statement_uk", "claim", "based_on", "rationale"},
+        "check": {"kind", "tool", "parameters", "hypothesis", "based_on", "rationale"},
+        "link": {"kind", "evidence", "relation", "hypothesis", "based_on", "rationale"},
     }
 
 
@@ -255,3 +255,46 @@ def test_runtime_schema_limits_the_tool_to_read_tools():
                                            "enum": ["get_cpu_usage", "list_top_processes"]}
     assert "enum" not in str(RESPONSE_SCHEMA["properties"]["proposals"]["items"]["anyOf"][1]
                              ["properties"]["tool"])  # the base schema is not changed
+
+
+# --- M5b: statement_en and based_on ----------------------------------------------------------------
+
+
+def test_schema_puts_english_before_ukrainian_and_says_so():
+    [hypothesis] = [v for v in RESPONSE_SCHEMA["properties"]["proposals"]["items"]["anyOf"]
+                    if v["properties"]["kind"]["enum"] == ["hypothesis"]]
+    fields = list(hypothesis["properties"])
+    assert fields.index("statement_en") < fields.index("statement_uk")
+    assert "statement" not in fields
+    assert hypothesis["properties"]["statement_en"]["description"] == \
+        "English only; Cyrillic is rejected"
+
+
+def test_statement_en_becomes_the_payload_statement():
+    [draft], _ = review({"kind": "hypothesis", "statement_en": "Docker loads the CPU",
+                         "statement_uk": "Docker навантажує CPU", "claim": None})
+    assert draft.validation == "valid"
+    assert draft.payload["statement"] == "Docker loads the CPU"
+    assert "statement_en" not in draft.payload
+    [ukrainian], _ = review({"kind": "hypothesis", "statement_en": "Docker навантажує CPU"})
+    assert codes(ukrainian) == ["not_english"]
+
+
+O1, A1 = "obs_" + "1" * 32, "act_" + "1" * 32
+
+
+def test_based_on_keeps_known_aliases_as_ids_and_warns_about_the_rest():
+    mapping = AliasMap({"O1": O1, "H1": H1, "H2": H2, "E1": E1, "E2": E2, "A1": A1})
+    [draft], _ = review({"kind": "check", "tool": "get_cpu_usage",
+                         "based_on": ["O1", "e1", "O7", "X", "O1", 5]}, aliases=mapping)
+    assert draft.validation == "valid" and draft.errors == []  # warnings never reject
+    assert draft.payload["based_on"] == [O1, E1]
+    assert draft.warnings == [{"code": "unknown_based_on", "level": "warning",
+                               "message": "dropped unknown based_on: O7, X, 5"}]
+
+
+def test_empty_or_missing_based_on():
+    [empty], _ = review({"kind": "check", "tool": "get_cpu_usage", "based_on": []})
+    assert empty.payload["based_on"] == [] and empty.warnings == []
+    [missing], _ = review({"kind": "check", "tool": "get_cpu_usage"})
+    assert "based_on" not in missing.payload

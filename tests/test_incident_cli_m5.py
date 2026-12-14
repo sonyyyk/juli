@@ -132,7 +132,7 @@ ANSWER = {"reply": "Chrome у топі немає, зверху yes.", "proposal
     {"kind": "link", "evidence": "E1", "relation": "supports", "hypothesis": "H1",
      "rationale": "приманка"},
     {"kind": "check", "tool": "get_cpu_usage", "parameters": {}, "hypothesis": "H1",
-     "rationale": "загальне навантаження"},
+     "based_on": ["E1"], "rationale": "загальне навантаження"},
 ]}
 
 
@@ -152,6 +152,7 @@ def test_chat_prints_the_answer_and_numbered_proposals(chatting):
     assert "    E1 supports H1" in out
     assert "[x] contradicts the evidence: can only be rejected: 'chrome' is not among" in out
     assert "    get_cpu_usage  tests H1" in out
+    assert "    based on: E1" in out
     assert "Next: main.py incident accept" in out
     assert "(qwen3.5:4b, 4.2 s)" in out
 

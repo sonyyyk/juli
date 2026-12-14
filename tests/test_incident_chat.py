@@ -233,3 +233,9 @@ def test_the_model_sees_what_tools_return_and_what_juli_cannot_measure(cpu):
     context = provider.calls[0]["messages"][1]["content"]
     assert "get_system_state returns: CPU, memory and disk usage percent together" in context
     assert "JULI does not measure: temperature, fan speed" in context
+
+
+def test_the_prompt_asks_for_english_first_and_based_on():
+    assert '"statement_en": one sentence in English only' in INCIDENT_SYSTEM_PROMPT
+    assert "Cyrillic is rejected" in INCIDENT_SYSTEM_PROMPT
+    assert 'lists in "based_on" the aliases' in INCIDENT_SYSTEM_PROMPT

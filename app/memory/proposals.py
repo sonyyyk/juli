@@ -52,30 +52,39 @@ _CLAIM_SCHEMA: dict[str, Any] = {
         }, "required": ["type", "resource", "threshold"]},
     ],
 }
+# What a proposal relies on: aliases of the context (O1, E1, ...). Unknown ones are dropped
+# with a warning; they never make a proposal invalid (M5b decision, 14.12).
+_BASED_ON_SCHEMA: dict[str, Any] = {"type": "array", "items": {"type": "string"}}
+
 # One variant per kind with its own required fields: with one flat object a small
 # model wrote link proposals without evidence or hypothesis (live run, 14.12).
 _ITEM_VARIANTS: list[dict[str, Any]] = [
     {"type": "object", "properties": {
         "kind": {"type": "string", "enum": ["hypothesis"]},
-        "statement": {"type": "string"},
+        # English first: with "statement" before "statement_uk" the model wrote Ukrainian in
+        # both (live run, 14.12). Parsed into the payload's "statement" (C12).
+        "statement_en": {"type": "string", "description": "English only; Cyrillic is rejected"},
         "statement_uk": {"type": "string"},
         "claim": _CLAIM_SCHEMA,
+        "based_on": _BASED_ON_SCHEMA,
         "rationale": {"type": "string"},
-    }, "required": ["kind", "statement", "statement_uk", "claim", "rationale"]},
+    }, "required": ["kind", "statement_en", "statement_uk", "claim", "based_on", "rationale"]},
     {"type": "object", "properties": {
         "kind": {"type": "string", "enum": ["check"]},
         "tool": {"type": "string"},
         "parameters": {"type": "object"},
         "hypothesis": {"type": ["string", "null"]},
+        "based_on": _BASED_ON_SCHEMA,
         "rationale": {"type": "string"},
-    }, "required": ["kind", "tool", "parameters", "hypothesis", "rationale"]},
+    }, "required": ["kind", "tool", "parameters", "hypothesis", "based_on", "rationale"]},
     {"type": "object", "properties": {
         "kind": {"type": "string", "enum": ["link"]},
         "evidence": {"type": "string"},
         "relation": {"type": "string", "enum": list(LINK_RELATIONS)},
         "hypothesis": {"type": "string"},
+        "based_on": _BASED_ON_SCHEMA,
         "rationale": {"type": "string"},
-    }, "required": ["kind", "evidence", "relation", "hypothesis", "rationale"]},
+    }, "required": ["kind", "evidence", "relation", "hypothesis", "based_on", "rationale"]},
 ]
 
 # Ollama ``format`` (structured output). ``reply`` comes first, so a model that
@@ -232,6 +241,8 @@ class ProposalDraft:
     rationale: str | None
     validation: str
     errors: list[dict[str, str]]
+    # Stored with the errors but never decide the validation (e.g. an unknown based_on alias).
+    warnings: list[dict[str, str]] = field(default_factory=list)
 
 
 def normalize_statement(text: str) -> str:
@@ -253,6 +264,7 @@ def review_proposals(items: Iterable[Any], aliases: AliasMap,
             dropped.append({"code": "bad_kind", "message": f"not a proposal: kind {kind!r}"})
             continue
         payload, errors = normalize(item, aliases)
+        warnings = _based_on(item, payload, aliases)
         rationale = item.get("rationale")
         rationale = rationale.strip() if isinstance(rationale, str) and rationale.strip() else None
         if len(drafts) >= MAX_PROPOSALS:
@@ -261,7 +273,8 @@ def review_proposals(items: Iterable[Any], aliases: AliasMap,
             errors += validate_payload(item["kind"], payload, state, aliases,
                                        skip_alias_checks=bool(errors))
             errors += _same_turn(item["kind"], payload, seen_statements, seen_links)
-        drafts.append(ProposalDraft(item["kind"], payload, rationale, _verdict(errors), errors))
+        drafts.append(ProposalDraft(item["kind"], payload, rationale, _verdict(errors), errors,
+                                    warnings))
     return drafts, dropped
 
 
@@ -270,8 +283,9 @@ def normalize(item: dict[str, Any], aliases: AliasMap) -> tuple[dict[str, Any], 
     kind = item["kind"]
     errors: list[dict[str, str]] = []
     if kind == "hypothesis":
-        payload: dict[str, Any] = {"statement": _text(item.get("statement")),
-                                   "claim": item.get("claim")}
+        # statement_en in the answer is the payload's statement ("statement": older answers)
+        english = item.get("statement_en") if "statement_en" in item else item.get("statement")
+        payload: dict[str, Any] = {"statement": _text(english), "claim": item.get("claim")}
         uk = _text(item.get("statement_uk"))
         if uk:
             payload["statement_uk"] = uk
@@ -298,6 +312,34 @@ def normalize(item: dict[str, Any], aliases: AliasMap) -> tuple[dict[str, Any], 
     if payload["hypothesis_id"] is None:
         errors.append(_error("unknown_alias", f"unknown hypothesis {hypothesis!r}"))
     return payload, errors
+
+
+def _based_on(item: dict[str, Any], payload: dict[str, Any],
+              aliases: AliasMap) -> list[dict[str, str]]:
+    """Put the known ``based_on`` aliases into the payload as ids; warn about the rest."""
+    if "based_on" not in item:
+        return []
+    references = item["based_on"] if isinstance(item["based_on"], list) else [item["based_on"]]
+    ids: list[str] = []
+    unknown: list[str] = []
+    for reference in references:
+        found = None
+        if isinstance(reference, str):
+            match = _ALIAS.fullmatch(reference)
+            letter = match.group(1).upper() if match else None
+            found = aliases.resolve(reference, letter) if letter else None
+            if found is None:  # a full id of this incident
+                alias = aliases.alias_of(reference.strip())
+                found = reference.strip() if alias else None
+        if found is None:
+            unknown.append(str(reference))
+        elif found not in ids:
+            ids.append(found)
+    payload["based_on"] = ids
+    if not unknown:
+        return []
+    return [{"code": "unknown_based_on", "level": "warning",
+             "message": f"dropped unknown based_on: {', '.join(unknown)}"}]
 
 
 def validate_payload(kind: str, payload: dict[str, Any], state: IncidentState,

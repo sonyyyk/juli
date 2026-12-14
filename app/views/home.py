@@ -232,7 +232,8 @@ def case_panel(case_id: str | None) -> None:
         st.html(timeline_html(home_view.case_timeline(records), incident.symptom_text))
         items = home_view.chat_items(repository.list_messages(incident.id),
                                      repository.list_proposals(incident.id),
-                                     records.hypotheses, records.evidence)
+                                     records.hypotheses, records.evidence,
+                                     records.observations)
         if items:
             st.html('<div class="home-section">Розмова з JULI</div>')
         for item in items:

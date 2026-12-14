@@ -358,3 +358,13 @@ def test_chat_text_is_sanitized_on_write(memory_db):
     stored = repo.list_messages(incident.id)
     assert message.content == "Що в ~/.cache?" and stored[1].content == "Перевір ~/.cache"
     assert "alice" not in repr(repo.get("llm_proposal", proposal.id))
+
+
+def test_based_on_warnings_are_stored_but_the_proposal_stays_pending(cpu_case):
+    repo, incident, evidence, chrome = cpu_case
+    _, [proposal] = turn(repo, incident.id, {"kind": "check", "tool": "get_cpu_usage",
+                                             "based_on": ["E1", "O9"]})
+    assert (proposal.validation, proposal.status) == ("valid", "pending")
+    assert proposal.payload["based_on"] == [evidence.id]
+    assert proposal.validation_errors == [{"code": "unknown_based_on", "level": "warning",
+                                           "message": "dropped unknown based_on: O9"}]

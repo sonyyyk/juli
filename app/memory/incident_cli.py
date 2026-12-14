@@ -463,6 +463,8 @@ def format_proposal(proposal, aliases: dict[str, str], label: str | None = None)
     if proposal.consistency:
         lines.append(f"    {CONSISTENCY_MARK[proposal.consistency]}: "
                      f"{_line(proposal.consistency_reason or '')}")
+    if payload.get("based_on"):
+        lines.append("    based on: " + ", ".join(name(item) for item in payload["based_on"]))
     if proposal.rationale:
         lines.append(f"    why: {_line(proposal.rationale)}")
     if proposal.status != "pending" and proposal.decision_reason:

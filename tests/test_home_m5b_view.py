@@ -26,7 +26,8 @@ def items(repo, incident_id):
     return home_view.chat_items(repo.list_messages(incident_id),
                                 repo.list_proposals(incident_id),
                                 repo.list_for_incident("hypothesis", incident_id),
-                                repo.list_for_incident("evidence", incident_id))
+                                repo.list_for_incident("evidence", incident_id),
+                                repo.list_for_incident("observation", incident_id))
 
 
 def test_chat_items_pair_answers_with_their_cards(cpu):
@@ -168,3 +169,15 @@ def test_root_cause_choices_are_the_supported_hypotheses(cpu):
                                  repo.list_for_incident("hypothesis", incident.id))
     assert len(two.root_causes) == 2 and two.default_root_cause is None
     assert home_view.case_actions("investigating", []).root_causes == []
+
+
+def test_card_says_what_the_proposal_is_based_on(cpu):
+    repo, incident, *_ = cpu
+    repo.add_observation(incident.id, "metric", "cpu usage 0.7% (snapshot 6160)",
+                         "2026-12-14T10:00:00+00:00", "fresh", "user", actor="user")
+    turn(repo, incident.id, {"kind": "check", "tool": "get_cpu_usage", "based_on": ["O1", "E1"]},
+         {"kind": "check", "tool": "get_memory_usage", "based_on": []})
+    with_sources, without = items(repo, incident.id)[0].cards
+    [line] = [d for d in with_sources.details if d.startswith("на основі: ")]
+    assert line.startswith("на основі: cpu usage 0.7% (snapshot 6160); Top 5 of 496 processes")
+    assert not [d for d in without.details if d.startswith("на основі")]

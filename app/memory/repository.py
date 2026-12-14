@@ -1228,7 +1228,8 @@ class MemoryRepository:
                 stored.append(self._insert(connection, LLMProposal(
                     id=new_id("llm_proposal"), incident_id=incident_id, message_id=message.id,
                     kind=draft.kind, payload=draft.payload, rationale=draft.rationale,
-                    validation=draft.validation, validation_errors=draft.errors or None,
+                    validation=draft.validation,
+                    validation_errors=(draft.errors + draft.warnings) or None,
                     consistency=consistency.result if consistency else None,
                     consistency_reason=consistency.reason if consistency else None,
                     status="pending" if valid else "rejected",
