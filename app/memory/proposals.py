@@ -118,6 +118,17 @@ class AliasMap:
         return reference if alias is not None and alias[0] == letter else None
 
 
+def build_alias_map(observations: Iterable[Any], hypotheses: Iterable[Any],
+                    actions: Iterable[Any], evidence: Iterable[Any]) -> AliasMap:
+    """Aliases O*, H*, A*, E* for an incident's records, each list in creation order."""
+    aliases = AliasMap()
+    for letter, records in (("O", observations), ("H", hypotheses), ("A", actions),
+                            ("E", evidence)):
+        for record in records:
+            aliases.add(letter, record.id)
+    return aliases
+
+
 # --- parsing --------------------------------------------------------------------------------
 
 
@@ -175,6 +186,17 @@ class IncidentState:
     status: str
     hypotheses: tuple[HypothesisInfo, ...] = ()
     live_links: frozenset[tuple[str, str]] = frozenset()  # (evidence id, hypothesis id)
+
+
+def incident_state(status: str, hypotheses: Iterable[Any],
+                   live_links: Iterable[tuple[str, str]], aliases: AliasMap) -> IncidentState:
+    """An ``IncidentState`` from stored records (``Hypothesis`` objects)."""
+    return IncidentState(
+        status=status,
+        hypotheses=tuple(HypothesisInfo(item.id, aliases.alias_of(item.id) or item.id,
+                                        item.statement, item.status) for item in hypotheses),
+        live_links=frozenset(live_links),
+    )
 
 
 @dataclass

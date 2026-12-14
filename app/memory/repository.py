@@ -25,7 +25,9 @@ from app.memory.claims import check_claim
 from app.memory.consistency import INCONSISTENT, LinkConsistency, check_link
 from app.memory.errors import (
     ActorNotAllowed, InconsistentLink, InvalidTransition, InvariantViolation, NotFound,
+    ProposalDecided,
 )
+from app.memory import proposals as proposal_rules
 from app.memory.hypothesis_rules import Decision, LinkedEvidence, decide
 from app.memory.ids import new_id
 from app.memory.sanitize import Sanitizer, current_sanitizer
@@ -35,8 +37,10 @@ from app.memory.models import (
     Evidence,
     Hypothesis,
     Incident,
+    IncidentMessage,
     IncidentObservation,
     Knowledge,
+    LLMProposal,
     MemoryEvent,
     EVIDENTIAL_RELATIONS,
     MemoryRelation,
@@ -220,6 +224,8 @@ class MemoryRepository:
             updated = self._update(connection, incident, changes)
             self._event(connection, "incident", incident.id, event, actor, now,
                         old=incident.status, new=new_status, reason=reason)
+            if new_status in INCIDENT_CLOSED:
+                self._expire_pending(connection, now, incident.id, new_status)
         return updated
 
     # --- observations -------------------------------------------------------------
@@ -428,39 +434,46 @@ class MemoryRepository:
             raise ValueError(f"relation must be one of {', '.join(EVIDENTIAL_RELATIONS)}; "
                              f"got {relation!r}")
         with self._write() as (connection, now):
-            evidence = self._load(connection, "evidence", evidence_id)
-            hypothesis = self._load(connection, "hypothesis", hypothesis_id)
-            if evidence.incident_id != hypothesis.incident_id:
-                raise InvariantViolation("the evidence and the hypothesis belong to different "
-                                         "incidents")
-            self._require_investigating(connection, hypothesis.incident_id)
-            existing = connection.execute(
-                "SELECT id, relation FROM memory_relations WHERE src_type = 'evidence' "
-                "AND src_id = ? AND dst_type = 'hypothesis' AND dst_id = ? "
-                "AND relation IN ('supports', 'contradicts') AND status != 'refuted'",
-                (evidence.id, hypothesis.id),
-            ).fetchone()
-            if existing is not None:
-                raise InvariantViolation(
-                    f"{evidence.id} already {existing['relation']} {hypothesis.id} "
-                    f"({existing['id']}); refute that link first to change it"
-                )
-            consistency = self._link_consistency(connection, evidence, relation, hypothesis)
-            overridden = override and consistency.result == INCONSISTENT
-            if overridden:
-                if actor != "user":
-                    raise ActorNotAllowed("only the user may override the consistency guard")
-                reason = f"OVERRIDE: {_required_text(reason, 'reason')} [{consistency.reason}]"
-            link = self._insert_relation(connection, now, "evidence", evidence.id, relation,
-                                         "evidential", "hypothesis", hypothesis.id, actor,
-                                         "asserted", None, reason, override=overridden)
-            outcome = self._apply_rules(
-                connection, now, hypothesis,
-                trigger=f"new evidence {evidence.id} linked as {relation} ({link.id})",
-                allow_retest=True, relation=link,
+            return self._link_evidence(connection, now, evidence_id, relation, hypothesis_id,
+                                       actor, reason, override)
+
+    def _link_evidence(
+        self, connection: sqlite3.Connection, now: str, evidence_id: str, relation: str,
+        hypothesis_id: str, actor: str, reason: str | None, override: bool,
+    ) -> "RuleOutcome":
+        evidence = self._load(connection, "evidence", evidence_id)
+        hypothesis = self._load(connection, "hypothesis", hypothesis_id)
+        if evidence.incident_id != hypothesis.incident_id:
+            raise InvariantViolation("the evidence and the hypothesis belong to different "
+                                     "incidents")
+        self._require_investigating(connection, hypothesis.incident_id)
+        existing = connection.execute(
+            "SELECT id, relation FROM memory_relations WHERE src_type = 'evidence' "
+            "AND src_id = ? AND dst_type = 'hypothesis' AND dst_id = ? "
+            "AND relation IN ('supports', 'contradicts') AND status != 'refuted'",
+            (evidence.id, hypothesis.id),
+        ).fetchone()
+        if existing is not None:
+            raise InvariantViolation(
+                f"{evidence.id} already {existing['relation']} {hypothesis.id} "
+                f"({existing['id']}); refute that link first to change it"
             )
-            outcome.consistency = consistency
-            return outcome
+        consistency = self._link_consistency(connection, evidence, relation, hypothesis)
+        overridden = override and consistency.result == INCONSISTENT
+        if overridden:
+            if actor != "user":
+                raise ActorNotAllowed("only the user may override the consistency guard")
+            reason = f"OVERRIDE: {_required_text(reason, 'reason')} [{consistency.reason}]"
+        link = self._insert_relation(connection, now, "evidence", evidence.id, relation,
+                                     "evidential", "hypothesis", hypothesis.id, actor,
+                                     "asserted", None, reason, override=overridden)
+        outcome = self._apply_rules(
+            connection, now, hypothesis,
+            trigger=f"new evidence {evidence.id} linked as {relation} ({link.id})",
+            allow_retest=True, relation=link,
+        )
+        outcome.consistency = consistency
+        return outcome
 
     def assess_link(self, evidence_id: str, relation: str, hypothesis_id: str) -> LinkConsistency:
         """What the consistency guard says about a link, without writing (read only)."""
@@ -1176,6 +1189,247 @@ class MemoryRepository:
             )
         return matches[0]
 
+    # --- incident chat and LLM proposals (M5) -------------------------------------
+
+    def add_message(self, incident_id: str, content: str, actor: str = "user") -> IncidentMessage:
+        """Store what the user wrote in an incident chat (before the model is asked)."""
+        if actor != "user":
+            raise ActorNotAllowed("only the user writes user messages")
+        check_create("incident_message", actor)
+        with self._write() as (connection, now):
+            self._load(connection, "incident", incident_id)
+            return self._insert(connection, IncidentMessage(
+                id=new_id("incident_message"), incident_id=incident_id, role="user",
+                content=_required_text(content, "message"), created_at=now))
+
+    def record_turn(
+        self, incident_id: str, content: str, model: str, parse_status: str,
+        usage: dict[str, Any] | None, drafts: list["proposal_rules.ProposalDraft"],
+    ) -> tuple[IncidentMessage, list[LLMProposal]]:
+        """Store JULI's answer and its proposals in one transaction (section 8, R-Streamlit).
+
+        Valid proposals are ``pending``; the others are ``rejected`` by a rule at
+        once, with their error codes. A link proposal also gets what the consistency
+        guard says about it now."""
+        check_create("incident_message", "llm")
+        check_create("llm_proposal", "llm")
+        with self._write() as (connection, now):
+            self._load(connection, "incident", incident_id)
+            message = self._insert(connection, IncidentMessage(
+                id=new_id("incident_message"), incident_id=incident_id, role="assistant",
+                content=content, created_at=now, model=model, parse_status=parse_status,
+                usage=usage))
+            stored = []
+            for draft in drafts:
+                consistency = None
+                if draft.kind == "link" and draft.validation == "valid":
+                    consistency = self._proposal_consistency(connection, draft.payload)
+                valid = draft.validation == "valid"
+                stored.append(self._insert(connection, LLMProposal(
+                    id=new_id("llm_proposal"), incident_id=incident_id, message_id=message.id,
+                    kind=draft.kind, payload=draft.payload, rationale=draft.rationale,
+                    validation=draft.validation, validation_errors=draft.errors or None,
+                    consistency=consistency.result if consistency else None,
+                    consistency_reason=consistency.reason if consistency else None,
+                    status="pending" if valid else "rejected",
+                    decided_by=None if valid else "rule",
+                    decision_reason=None if valid else _errors_text(draft.errors),
+                    decided_at=None if valid else now,
+                    model=model, created_at=now)))
+        return message, stored
+
+    def accept_proposal(
+        self, proposal_id: str, actor: str, reason: str | None = None,
+    ) -> "ProposalOutcome":
+        """The user accepts a pending proposal (section 6); the record is made now.
+
+        Validation and the consistency guard run again first: if the incident
+        changed so that the proposal no longer fits, a rule rejects it as
+        ``stale: ...`` and nothing else is written. An ``inconsistent`` link cannot
+        be accepted; a ``not_checkable`` one needs the user's ``reason``. A check
+        runs its read tool only now (P2); the action's reason names the proposal,
+        so accepting again after a failure does not run the tool twice (K7)."""
+        if actor != "user":
+            raise ActorNotAllowed("only the user accepts a proposal")
+        with self._write() as (connection, now):
+            proposal = self._pending_proposal(connection, proposal_id)
+            stale = self._stale(connection, proposal)
+            if stale is not None:
+                return ProposalOutcome(self._decide(connection, now, proposal, "rejected",
+                                                    "rule", f"stale: {stale}"))
+            note = reason.strip() if isinstance(reason, str) and reason.strip() else None
+            if proposal.kind == "hypothesis":
+                check_create("hypothesis", "llm")
+                hypothesis = self._propose(
+                    connection, now, proposal.incident_id, proposal.payload["statement"], "llm",
+                    None, f"proposal {proposal.id} accepted by user",
+                    proposal.payload.get("claim"))
+                decided = self._decide(connection, now, proposal, "accepted", "user",
+                                       note or "accepted by user", "hypothesis", hypothesis.id)
+                return ProposalOutcome(decided, record=hypothesis)
+            if proposal.kind == "link":
+                payload = proposal.payload
+                consistency = self._proposal_consistency(connection, payload)
+                if consistency.result == INCONSISTENT:
+                    raise InconsistentLink(f"the proposed link contradicts the stored evidence: "
+                                           f"{consistency.reason}; it can only be rejected")
+                if consistency.result != "consistent" and note is None:
+                    raise ValueError("this link cannot be checked against the evidence "
+                                     f"({consistency.reason}); say why you agree")
+                why = consistency.reason if consistency.result == "consistent" else note
+                outcome = self._link_evidence(
+                    connection, now, payload["evidence_id"], payload["relation"],
+                    payload["hypothesis_id"], "user",
+                    f"accepted LLM proposal {proposal.id}: {why}", override=False)
+                decided = self._decide(connection, now, proposal, "accepted", "user",
+                                       note or consistency.reason, "memory_relation",
+                                       outcome.relation.id)
+                return ProposalOutcome(decided, record=outcome.relation, rules=outcome)
+        # a check: the tool runs outside a transaction (run_read_check writes step by step)
+        return self._accept_check(proposal, reason)
+
+    def _accept_check(self, proposal: LLMProposal, reason: str | None) -> "ProposalOutcome":
+        from app.memory.diagnostics import run_read_check
+
+        marker = f"proposal {proposal.id}"
+        with self._read() as connection:
+            row = connection.execute(
+                "SELECT entity_id FROM memory_events WHERE entity_type = 'diagnostic_action' "
+                "AND event = 'created' AND reason = ? ORDER BY rowid LIMIT 1", (marker,)
+            ).fetchone()
+        check = None
+        if row is not None:
+            action = self.get("diagnostic_action", row["entity_id"])
+        else:
+            payload = proposal.payload
+            check = run_read_check(self, proposal.incident_id, payload["tool"],
+                                   payload.get("parameters") or {},
+                                   hypothesis_id=payload.get("hypothesis_id"),
+                                   initiator="llm", reason=marker)
+            action = check.action
+        note = reason.strip() if isinstance(reason, str) and reason.strip() else None
+        with self._write() as (connection, now):
+            current = self._load(connection, "llm_proposal", proposal.id)
+            if current.status != "pending":  # e.g. the incident was closed meanwhile
+                return ProposalOutcome(current, record=action, check=check)
+            decided = self._decide(connection, now, current, "accepted", "user",
+                                   note or "accepted by user", "diagnostic_action", action.id)
+        return ProposalOutcome(decided, record=action, check=check)
+
+    def reject_proposal(self, proposal_id: str, actor: str, reason: str) -> LLMProposal:
+        """The user rejects a pending proposal, saying why."""
+        if actor != "user":
+            raise ActorNotAllowed("only the user rejects a proposal (rules reject on their own)")
+        reason = _required_text(reason, "reason")
+        with self._write() as (connection, now):
+            proposal = self._pending_proposal(connection, proposal_id)
+            return self._decide(connection, now, proposal, "rejected", "user", reason)
+
+    def list_messages(self, incident_id: str, last: int | None = None) -> list[IncidentMessage]:
+        """The chat of an incident, oldest first; ``last`` keeps only the newest ones."""
+        messages = self._query(IncidentMessage, "SELECT * FROM incident_messages "
+                               "WHERE incident_id = ?", (incident_id,))
+        return messages[-last:] if last else messages
+
+    def list_proposals(self, incident_id: str | None = None, status: str | None = None,
+                       message_id: str | None = None) -> list[LLMProposal]:
+        conditions, params = [], []
+        for column, value in (("incident_id", incident_id), ("status", status),
+                              ("message_id", message_id)):
+            if value is not None:
+                conditions.append(f"{column} = ?")
+                params.append(value)
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        return self._query(LLMProposal, "SELECT * FROM llm_proposals" + where, tuple(params))
+
+    def proposal_stats(self, incident_id: str | None = None) -> dict[str, Any]:
+        """Counts for the thesis (section 7.1): turns, parse results, proposals by
+        kind / validation / status / consistency, shares and the median latency."""
+        messages = [m for m in (self.list_messages(incident_id) if incident_id else
+                                self._query(IncidentMessage, "SELECT * FROM incident_messages"))
+                    if m.role == "assistant"]
+        proposals = self.list_proposals(incident_id)
+        latencies = sorted(m.usage["latency_ms"] for m in messages
+                           if m.usage and isinstance(m.usage.get("latency_ms"), (int, float)))
+        valid = [p for p in proposals if p.validation == "valid"]
+        return {
+            "turns": len(messages),
+            "parse_status": _count(m.parse_status for m in messages),
+            "proposals": len(proposals),
+            "by_kind": _count(p.kind for p in proposals),
+            "validation": _count(p.validation for p in proposals),
+            "status": _count(p.status for p in proposals),
+            "consistency": _count(p.consistency for p in proposals if p.consistency),
+            "valid_share": _share(len(valid), len(proposals)),
+            "accepted_share_of_valid": _share(
+                sum(p.status == "accepted" for p in valid), len(valid)),
+            "inconsistent": sum(p.consistency == INCONSISTENT for p in proposals),
+            "median_latency_ms": _median(latencies),
+        }
+
+    def _pending_proposal(self, connection: sqlite3.Connection, proposal_id: str) -> LLMProposal:
+        proposal = self._load(connection, "llm_proposal", proposal_id)
+        if proposal.status != "pending":
+            raise ProposalDecided(f"proposal {proposal.id} is already decided: {proposal.status}"
+                                  f" by {proposal.decided_by}")
+        return proposal
+
+    def _stale(self, connection: sqlite3.Connection, proposal: LLMProposal) -> str | None:
+        """Why the proposal no longer fits the incident, or ``None``."""
+        incident = self._load(connection, "incident", proposal.incident_id)
+        hypotheses = self._query_in(connection, Hypothesis, "SELECT * FROM hypotheses "
+                                    "WHERE incident_id = ?", (incident.id,))
+        if proposal.kind == "link":
+            evidence_id = proposal.payload.get("evidence_id")
+            try:
+                self._load(connection, "evidence", evidence_id)
+            except NotFound:
+                return f"evidence {evidence_id} is gone"
+        links = [(row["src_id"], row["dst_id"]) for row in connection.execute(
+            "SELECT r.src_id, r.dst_id FROM memory_relations r JOIN hypotheses h "
+            "ON h.id = r.dst_id WHERE r.src_type = 'evidence' AND r.dst_type = 'hypothesis' "
+            "AND r.relation IN ('supports', 'contradicts') AND r.status != 'refuted' "
+            "AND h.incident_id = ?", (incident.id,))]
+        aliases = proposal_rules.AliasMap()
+        for item in hypotheses:
+            aliases.add("H", item.id)
+        state = proposal_rules.incident_state(incident.status, hypotheses, links, aliases)
+        errors = proposal_rules.validate_payload(proposal.kind, dict(proposal.payload), state,
+                                                 aliases)
+        return _errors_text(errors) if errors else None
+
+    def _proposal_consistency(self, connection: sqlite3.Connection,
+                              payload: dict[str, Any]) -> LinkConsistency:
+        evidence = self._load(connection, "evidence", payload["evidence_id"])
+        hypothesis = self._load(connection, "hypothesis", payload["hypothesis_id"])
+        return self._link_consistency(connection, evidence, payload["relation"], hypothesis)
+
+    def _decide(
+        self, connection: sqlite3.Connection, now: str, proposal: LLMProposal, status: str,
+        actor: str, reason: str, result_type: str | None = None, result_id: str | None = None,
+    ) -> LLMProposal:
+        """The proposal's one status change; its row is its journal (C16, K1)."""
+        check_transition("llm_proposal", "status", proposal.status, status, actor)
+        return self._update(connection, proposal, {
+            "status": status, "decided_by": actor, "decision_reason": reason,
+            "decided_at": now, "result_type": result_type, "result_id": result_id})
+
+    def _expire_pending(self, connection: sqlite3.Connection, now: str, incident_id: str,
+                        new_status: str) -> int:
+        """When an incident closes, its pending proposals expire in the same transaction."""
+        rows = connection.execute("SELECT * FROM llm_proposals WHERE incident_id = ? "
+                                  "AND status = 'pending' ORDER BY rowid",
+                                  (incident_id,)).fetchall()
+        for row in rows:
+            self._decide(connection, now, LLMProposal.from_row(row), "expired", "rule",
+                         f"incident closed ({new_status})")
+        return len(rows)
+
+    def _query_in(self, connection: sqlite3.Connection, model, sql: str,
+                  params: tuple = ()) -> list:
+        return [model.from_row(row) for row in
+                connection.execute(sql + " ORDER BY rowid", params).fetchall()]
+
     # --- internals ----------------------------------------------------------------
 
     @contextmanager
@@ -1300,6 +1554,39 @@ class MemoryRepository:
             new_value=new,
             reason=reason,
         ))
+
+
+@dataclass
+class ProposalOutcome:
+    """What accepting a proposal did: the decided proposal and the record made
+    (``None`` when a rule rejected it as stale)."""
+
+    proposal: LLMProposal
+    record: Any = None
+    rules: RuleOutcome | None = None  # a link: what the hypothesis rules did
+    check: Any = None  # a check: the CheckOutcome when the tool ran now
+
+
+def _errors_text(errors: list[dict[str, str]]) -> str:
+    return "; ".join(f"{item['code']}: {item['message']}" for item in errors)
+
+
+def _count(values) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for value in values:
+        counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
+def _share(part: int, whole: int) -> float | None:
+    return round(part / whole, 3) if whole else None
+
+
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    middle = len(values) // 2
+    return float(values[middle]) if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
 
 
 def _table_of(record) -> str:

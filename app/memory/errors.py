@@ -25,3 +25,7 @@ class InconsistentLink(InvariantViolation):
     """An evidence link contradicts the stored tool result (the M5 consistency guard).
 
     Only the user may still create it, with ``override`` and a reason."""
+
+
+class ProposalDecided(InvalidTransition):
+    """The proposal is no longer pending: it was already accepted, rejected or expired."""
