@@ -5,14 +5,15 @@ it (``createElementNS`` and ``textContent`` only), ``to_svg`` writes it as a sta
 SVG file for the article. A tree node is ``{"tag", "attrs", "children", "text"}``.
 
 Two themes: ``dark`` (as on the screen, with the green glow and the gold cause chain) and
-``paper`` (the light field of the printed figures, no glow, no gold: gold is 1.2:1 on the
-paper, so the chain is a thicker deep-green line there). Colours come from ``app.palette``.
+``paper`` (white, for print, no glow, no gold lines: gold is hardly seen on white, so the chain is a thicker deep-green line there). Colours come from ``app.palette``.
 Record text (statements, summaries) is never translated; only the service words are.
 """
 
 from html import escape
+import re
 
 from app import palette
+from app.memory.map import icons
 from app.memory.map.graph import MemoryGraph, Node
 from app.memory.map.rings import CENTER, RADII, SCENE, RingLayout
 from app.memory.map.style import LABELS as MAP_LABELS
@@ -25,21 +26,22 @@ MONO_WIDTH = 0.6
 PAD = 8
 LEGEND_BAND = 40
 TITLE_BAND = 46
-STATUS_MARK = {"supported": "✓", "refuted": "✗", "testing": "?", "inconclusive": "?",
-               "proposed": "·"}
+ICON = 13                      # the status icon in a hypothesis head (✓ ✗ are SVG shapes)
+TEXT_MARK = {"testing": "? ", "inconclusive": "? "}    # an ordinary letter of the font
+EVIDENCE_LINES = 3
 KINDS = ("observation", "hypothesis", "action", "evidence")   # the node-type filter
 LINK_CLASSES = ("all", "evidential", "structural")
 EVIDENTIAL = ("supports", "contradicts")
 
 LABELS = {
-    "uk": {"lang": "uk", "symptom": "СИМПТОМ", "evidence": "ДОКАЗ", "supports": "ПІДТРИМУЄ",
+    "uk": {"lang": "uk", "symptom": "СИМПТОМ", "evidence": "ДОКАЗ", "check": "ПЕРЕВІРКА", "supports": "ПІДТРИМУЄ",
            "contradicts": "СУПЕРЕЧИТЬ", "rule": "правило", "more": "ще {n}",
            "observations": "{n} спостережень", "error": "помилка",
            "legend": ("1 спостереження", "2 гіпотези", "3 перевірки", "4 докази"),
            "chain": "ланцюжок причини", "against": "суперечить",
            "title": "Пам'ять JULI: «{title}» ({date})", "step": "крок {step} з {total}",
            "graph": "Кільця справи «{title}»"},
-    "en": {"lang": "en", "symptom": "SYMPTOM", "evidence": "EVIDENCE", "supports": "SUPPORTS",
+    "en": {"lang": "en", "symptom": "SYMPTOM", "evidence": "EVIDENCE", "check": "CHECK", "supports": "SUPPORTS",
            "contradicts": "CONTRADICTS", "rule": "rule", "more": "{n} more",
            "observations": "{n} observations", "error": "error",
            "legend": ("1 observations", "2 hypotheses", "3 checks", "4 evidence"),
@@ -73,7 +75,7 @@ THEMES = {
         "dot": palette.GREEN_LIGHT, "label_fill": palette.BG,
     },
     "paper": {
-        "background": palette.PAPER_FIELD, "ring": (palette.GREEN_DEEP,) * 4,
+        "background": palette.PAPER, "ring": (palette.GREEN_DEEP,) * 4,
         "ring_opacity": (0.55, 0.5, 0.45, 0.4), "glow": False,
         "text": palette.INK, "muted": palette.INK_SECONDARY, "accent": palette.GREEN_DEEP,
         "line": palette.STRUCTURE_LINE, "has": palette.MUTED_LINE,
@@ -92,7 +94,7 @@ THEMES = {
             "inconclusive": (palette.PAPER, palette.BORDER, palette.INK, palette.INK),
         },
         "chain_card": (palette.GREEN_DEEP, None),
-        "dot": palette.GREEN_DEEP, "label_fill": palette.PAPER_FIELD,
+        "dot": palette.GREEN_DEEP, "label_fill": palette.PAPER,
     },
 }
 
@@ -297,10 +299,10 @@ def _card(item, nodes, placed, colours, words, selected, current, interactive) -
         else:
             outline = {"x": x0 - pad, "y": y0 - pad, "width": item.w + 2 * pad,
                        "height": item.h + 2 * pad}
-        parts.append(el(shape, {**outline, "fill": "none", "stroke": colours["accent"],
-                                "stroke-width": 2 if selected else 1.6,
-                                "stroke-dasharray": None if selected else "4 4",
-                                "class": "rg-selected" if selected else "rg-current"}))
+        parts.insert(0, el(shape, {**outline, "fill": "none", "stroke": colours["accent"],
+                                   "stroke-width": 2 if selected else 1.6,
+                                   "stroke-dasharray": None if selected else "4 4",
+                                   "class": "rg-selected" if selected else "rg-current"}))
     attrs = {"class": f"rn rn-{kind}" + (" selected" if selected else "")
              + (" current" if current else "") + (" chain" if in_chain else ""),
              "data-node": item.id}
@@ -312,6 +314,7 @@ def _card(item, nodes, placed, colours, words, selected, current, interactive) -
 
 def _box(item, node, kind, in_chain, colours, words, x0, y0):
     radius = 3
+    icon = None
     lines: list[tuple[str, str, str, bool]] = []   # (text, font, colour, struck)
     dash = None
     if kind == "more":
@@ -326,8 +329,8 @@ def _box(item, node, kind, in_chain, colours, words, x0, y0):
         if in_chain:
             edge = colours["chain_card"][0]
             head = colours["chain_card"][1] or head
-        mark = STATUS_MARK.get(status, "·")
-        title = f"{mark} {node.data.get('label', '')} · {status.upper()}"
+        icon = icons.OF_STATUS.get(status)
+        title = f"{TEXT_MARK.get(status, '')}{node.data.get('label', '')} · {status.upper()}"
         statement = node.data.get("statement", "")
         lines = [(title, MONO, head, False)]
         lines += [(line, SANS, text, status == "refuted")
@@ -337,8 +340,10 @@ def _box(item, node, kind, in_chain, colours, words, x0, y0):
         fill, edge, text = colours["action"]
         if in_chain:
             edge = colours["chain_card"][0]
-        caption = f"{_short(node)} · {node.data.get('tool', '')}"
-        lines = [(_fit(caption, item.w - 2 * PAD, MONO_WIDTH), MONO, text, False)]
+        tool = node.data.get("tool", "")
+        caption = f"{_short(node)} · {tool}"
+        lines = [(f"{_short(node)} · {words['check']}", MONO, colours["muted"], False),
+                 (_fit(tool, item.w - 2 * PAD, MONO_WIDTH), MONO, text, False)]
         label = f"{caption} · {node.data.get('status', '')}"
     elif kind == "evidence":
         fill, edge, text = colours["evidence"]
@@ -349,7 +354,8 @@ def _box(item, node, kind, in_chain, colours, words, x0, y0):
         summary = node.data.get("summary", "")
         lines = [(caption, MONO, head, False)]
         lines += [(line, SANS, text, False)
-                  for line in _wrap(summary, item.w - 2 * PAD, SANS_WIDTH, 1)]
+                  for line in _wrap(gist(summary), item.w - 2 * PAD, SANS_WIDTH,
+                                EVIDENCE_LINES)]
         label = f"{caption}. {summary}"
     else:   # observation, observation_group
         fill, edge, text = colours["observation"]
@@ -368,8 +374,12 @@ def _box(item, node, kind, in_chain, colours, words, x0, y0):
     first = item.y - (len(lines) - 1) * line_height / 2 + 4.5
     centred = kind in ("action", "observation", "observation_group", "more")
     for index, (value, font, colour, struck) in enumerate(lines):
+        indent = 0
+        if icon and index == 0:
+            parts.append(icons.tree(icon, colour, x0 + PAD, first - ICON + 2, ICON))
+            indent = ICON + 5
         parts.append(el("text", {
-            "x": round(item.x if centred else x0 + PAD, 1),
+            "x": round(item.x if centred else x0 + PAD + indent, 1),
             "y": round(first + index * line_height, 1),
             "text-anchor": "middle" if centred else None, "font-family": font,
             "font-size": TEXT_SIZE, "fill": colour,
@@ -377,7 +387,7 @@ def _box(item, node, kind, in_chain, colours, words, x0, y0):
     if kind == "hypothesis" and node.data.get("status_by") == "rule":
         tag = words["rule"]
         width = len(tag) * TEXT_SIZE * MONO_WIDTH + 12
-        tx, ty = x0 + item.w - width - 6, y0 - 9
+        tx, ty = x0 + item.w - width - 6, y0 - 13
         parts.append(el("g", {"class": "rg-rule"}, [
             el("rect", {"x": round(tx, 1), "y": round(ty, 1), "width": round(width, 1),
                         "height": 18, "rx": 9, "fill": colours["background"],
@@ -405,6 +415,15 @@ def _observation(node: Node, words: dict) -> str:
             return f"{label} · {node.data.get('count', 0)}"
         return words["observations"].format(n=node.data.get("count", 0))
     return node.data.get("statement", "")
+
+
+def gist(summary: str) -> str:
+    """The evidence summary for a card: the measured values come first, the details of the
+    measurement (number of processes, interval, scale, pids) stay in the node details."""
+    text = re.sub(r"^(Top \d+) of \w+ processes by (\w+)[^:]*:", r"\1 \2:", summary or "")
+    text = re.sub(r" \(pid \w+\)", "", text)
+    text = re.sub(r"(CPU [\d.]+%) over [\d.]+ s", r"\1", text)
+    return re.sub(r"^Network counters since boot over \w+ interfaces:", "Network since boot:", text)
 
 
 def _fit(text: str, width: float, advance: float) -> str:

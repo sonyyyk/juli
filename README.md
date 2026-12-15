@@ -269,7 +269,8 @@ creates it.
   the bottom bar), and **what to check next**: open cases with hypotheses in
   `testing` or JULI's pending proposals, with a button to the case on Home.
 - **Centre:** the case's rings. Hypotheses carry ✓ ? ✗ and a "rule" tag when a
-  rule set the status; `supports` / `contradicts` links are arcs. The cause chain
+  rule set the status; a chain winds clockwise (hypothesis → check → evidence);
+  `supports` / `contradicts` links are arcs. The cause chain
   (incident → cause → its checks → the evidence that supports it) glows gold.
   Click or Tab + Enter on a card to choose it. The second mode is the
   **hypothesis search** across incidents; "whole memory" comes with M6.
@@ -279,7 +280,10 @@ creates it.
   **memory journal** (the last events, and every table on request).
 - **Bottom:** memory totals, graph filters (node type, link class), the graph
   language (UK / EN) and **export for the article**: `.dot` (as Figure 2), and
-  the rings as `.svg`, dark or "paper".
+  the rings as `.svg`, dark or "paper" (white, for print).
+
+Records are shown by short names (`H1`, `A1`, `E1`, `O1`); the full ids are only
+under "full node data" (*Повні дані вузла*).
 
 Export a graph as a figure (also read-only):
 

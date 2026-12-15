@@ -9,6 +9,7 @@ and widget keys give the class ``st-key-<key>``): every selector of this page is
 from html import escape
 
 from app import palette
+from app.memory.map import icons
 from app.palette import rgba
 
 BG, SURFACE, SURFACE2, BORDER = palette.BG, palette.SURFACE, palette.SURFACE2, palette.BORDER
@@ -31,6 +32,8 @@ CSS = f"""<style>
 [data-testid="stMainBlockContainer"] {{ max-width: 1480px; }}
 .mr-h {{ font-family: {MONO}; font-weight: 500; font-size: 14px; letter-spacing: 2px;
   color: {LIGHT}; margin: 4px 0 6px; text-transform: uppercase; }}
+.mr-icon {{ height: 0.85em; width: 0.85em; vertical-align: -0.06em; margin-right: 4px;
+  display: inline-block; }}
 .mr-mono {{ font-family: {MONO}; }}
 [class*="st-key-mr-hud"] {{ {HUD} padding: 14px 16px; gap: 10px; }}
 [class*="st-key-mr-hud"] [data-testid="stWidgetLabel"] p,
@@ -40,12 +43,12 @@ CSS = f"""<style>
 /* the incident list: one button per case */
 [class*="st-key-mr-case-"] button {{ justify-content: flex-start; text-align: left;
   background: {SURFACE}; border: 0; border-left: 3px solid {DEEP}; border-radius: 0;
-  padding: 8px 10px; min-height: 52px; }}
+  padding: 8px 4px 8px 10px; min-height: 52px; }}
 [class*="st-key-mr-case-"] button > div,
 [class*="st-key-mr-case-"] button [data-testid="stMarkdownContainer"] {{
   justify-content: flex-start; width: 100%; text-align: left; }}
 [class*="st-key-mr-case-"] button p {{ white-space: pre-line; text-align: left;
-  font-size: 15px; line-height: 1.35; }}
+  font-size: 14px; line-height: 1.4; }}
 [class*="st-key-mr-case-"][class*="-open-"] button,
 [class*="st-key-mr-case-"][class*="-investigating-"] button {{ border-left-color: {GOLD};
   background: {SURFACE2}; }}
@@ -124,8 +127,11 @@ def heading(text: str) -> str:
 
 
 def title(text: str, badge: str, status: str) -> str:
+    colour = BG if status in ("open", "investigating") else TEXT   # as the badge's text
+    name = icons.OF_STATUS.get(status)
+    icon = icons.html(name, colour) if name else ""
     return (f'<div class="mr-title"><h1>{escape(text)}</h1>'
-            f'<span class="mr-badge {escape(status)}">{escape(badge)}</span></div>')
+            f'<span class="mr-badge {escape(status)}">{icon}{escape(badge)}</span></div>')
 
 
 def chips(items: list[tuple[str, bool]]) -> str:
@@ -141,7 +147,8 @@ def details(info: dict) -> str:
         f'<span class="{"accent" if link["accent"] else ""}">{escape(link["text"])}'
         + (f' · чому: {escape(link["why"])}' if link["why"] else "") + "</span>"
         for link in info.get("links", []))
-    return (f'<div class="mr-node-head">{escape(info.get("head", ""))}</div>'
+    icon = icons.html(info["icon"], GOLD) if info.get("icon") else ""
+    return (f'<div class="mr-node-head">{icon}{escape(info.get("head", ""))}</div>'
             f'<div class="mr-node-text">{escape(info.get("text", ""))}</div>'
             f'<div class="mr-rows">{rows}{links}</div>')
 
@@ -170,8 +177,8 @@ def tiles(totals: dict) -> str:
     items = (
         ("gold", totals["cases"], f"справи<br>{totals['resolved']} розв'язано · "
                                   f"{totals['open']} відкрито"),
-        ("accent", totals["supported"], "✓ гіпотези<br>підтверджено"),
-        ("", totals["refuted"], "✗ гіпотези<br>спростовано"),
+        ("accent", totals["supported"], icons.html("check", LIGHT) + "гіпотези<br>підтверджено"),
+        ("", totals["refuted"], icons.html("cross", SAGE) + "гіпотези<br>спростовано"),
         ("", knowledge, "знання<br>" + ("з'являться в M6" if not knowledge else "у пам'яті")),
     )
     return '<div class="mr-tiles">' + "".join(

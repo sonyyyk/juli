@@ -13,8 +13,10 @@ A tool result is a small dot on the line from its check to its evidence; the rul
 not drawn (a status set by a rule is a badge on the hypothesis). Everything is
 deterministic: the same graph gives the same geometry.
 
-Placement: hypotheses evenly from -90 degrees in order of creation; a check on the angle of
-the hypothesis it tests (several spread by ``SPREAD``); evidence on the angle of its check;
+Placement: hypotheses evenly from the upper left in order of creation; a check is turned clockwise
+from the hypothesis it tests (less when there are many hypotheses; several checks spread
+by ``SPREAD``) and evidence the same way from its check, so a chain winds around the
+symptom instead of standing on one ray;
 observations in the sector farthest from everything else. Cards that still overlap are
 slid along their ring; if that cannot separate them, the last cards of the most crowded
 ring fold into one "+N" card.
@@ -25,23 +27,28 @@ import math
 
 from app.memory.map.graph import MemoryGraph
 
-SCENE = (760, 760)              # width, height of the graph area (spec: about 760 x 700)
-CENTER = (380.0, 380.0)
-RADII = {1: (150, 110), 2: (222, 182), 3: (270, 262), 4: (290, 334)}  # ring -> (rx, ry)
+SCENE = (760, 880)              # width, height of the graph area (the width is the page column)
+CENTER = (380.0, 440.0)
+RADII = {1: (150, 118), 2: (222, 208), 3: (272, 302), 4: (280, 392)}  # ring -> (rx, ry)
 RING_OF = {"incident": 0, "observation": 1, "observation_group": 1, "hypothesis": 2,
            "action": 3, "evidence": 4}
 SIZE = {"incident": (84, 84), "observation": (156, 36), "observation_group": (156, 36),
-        "hypothesis": (184, 62), "action": (156, 32), "evidence": (164, 50),
+        "hypothesis": (184, 62), "action": (168, 48), "evidence": (196, 76),
         "more": (70, 32), "tool_result": (12, 12)}
 LIMIT = 8                       # cards per ring before the rest fold into "+N"
+# (angle of the first hypothesis, degrees from a hypothesis to its check and from the check
+# to its evidence): the first variant without overlaps is used, else the least crowded is folded.
+VARIANTS = tuple((start, turn) for turn in (45.0, 30.0, 20.0, 10.0, 0.0)
+                 for start in (-135.0, -110.0, -155.0, -90.0))
 SPREAD = 20.0                   # degrees between checks of one hypothesis (evidence of one check)
 GAP = 6.0                       # the least free space between two cards
 STEP = 1.5                      # degrees a card slides per relaxation round
-ROUNDS = 400
+ROUNDS = 160
 CURVE = 0.22                    # how far a line's control point is pulled to the centre
-BOW = {"supports": 0.30, "contradicts": -0.42}   # evidence links bend sideways (x length)
-BOW_MIN = 270.0                 # the least sideways reach of the control point: the label at
-#                                 the middle of the curve clears the cards on the ray
+# Sideways bends (share of the length) tried for an evidence link, the gentlest first: the
+# first one whose curve and label clear the cards is taken.
+BOWS = (0.10, -0.10, 0.25, -0.25, 0.45, -0.45, 0.7, -0.7, 1.0, -1.0, 1.4, -1.4)
+LABEL = (100, 20)               # room for the word on an evidence link
 STRUCTURE = ("has", "tests", "produced", "recorded")
 EVIDENTIAL = ("supports", "contradicts")
 
@@ -161,24 +168,38 @@ def cause_chain(graph: MemoryGraph, root_cause_id: str | None = None) -> set[str
 
 # --- placement --------------------------------------------------------------------------------
 
+_PLACED: dict[tuple, tuple] = {}    # the last placements: a page rerun does not repeat the search
+
+
 def _place(graph: MemoryGraph) -> tuple[dict[str, Placed], dict[str, str]]:
+    """Placement depends only on the ids, kinds and edges of the graph."""
+    key = (tuple((node.id, node.kind, tuple(node.data.get("members", ()))) for node in graph.nodes),
+           tuple((edge.src, edge.dst, edge.kind) for edge in graph.edges))
+    if key not in _PLACED:
+        if len(_PLACED) >= 16:
+            _PLACED.pop(next(iter(_PLACED)), None)
+        _PLACED[key] = _search(graph)
+    nodes, alias = _PLACED[key]
+    return dict(nodes), dict(alias)
+
+
+def _search(graph: MemoryGraph) -> tuple[dict[str, Placed], dict[str, str]]:
     by_ring: dict[int, list] = {}
     for node in graph.nodes:
         if node.kind in RING_OF:
             by_ring.setdefault(RING_OF[node.kind], []).append(node)
     limits = {ring: LIMIT for ring in (1, 2, 3, 4)}
-    while True:
-        angles, alias, folded = _angles(graph, by_ring, limits)
+    best, least = VARIANTS[-1], None
+    for variant in VARIANTS:
+        angles, alias, folded = _angles(graph, by_ring, limits, *variant)
         placed = _relax(_cards(by_ring, angles, folded))
-        crowded = _overlap_rings(placed)
-        if not crowded:
+        crowding = sum(_overlap_rings(placed).values())
+        if least is None or crowding < least:
+            best, least = variant, crowding
+        if not crowding:
             break
-        # Fold one more card of the most crowded ring (the outermost on a tie).
-        ring = max(crowded, key=lambda key: (crowded[key], key))
-        count = len(by_ring.get(ring, []))
-        limits[ring] = max(1, min(limits[ring], count) - 1)
-        if all(limits[key] == 1 for key in crowded):
-            break   # cannot happen with the sizes above (tested); never loop for ever
+    else:
+        placed, alias = _fold_rings(graph, by_ring, limits, best)
     nodes = {item.id: item for item in placed}
     _place_tool_results(graph, nodes, alias)
     # Members of a folded observation group seen alone at an earlier Replay step.
@@ -189,7 +210,25 @@ def _place(graph: MemoryGraph) -> tuple[dict[str, Placed], dict[str, str]]:
     return nodes, alias
 
 
-def _angles(graph, by_ring, limits):
+def _fold_rings(graph, by_ring, limits, variant) -> tuple[list[Placed], dict[str, str]]:
+    """The cards of one variant, folded one by one until nothing overlaps."""
+    limits = dict(limits)
+    while True:
+        angles, alias, folded = _angles(graph, by_ring, limits, *variant)
+        placed = _relax(_cards(by_ring, angles, folded))
+        crowded = _overlap_rings(placed)
+        if not crowded:
+            break
+        # Fold one more card of the most crowded ring (the outermost on a tie).
+        ring = max(crowded, key=lambda key: (crowded[key], key))
+        count = len(by_ring.get(ring, []))
+        limits[ring] = max(1, min(limits[ring], count) - 1)
+        if all(limits[key] == 1 for key in crowded):
+            break   # cannot happen with the sizes above (tested); never loop for ever
+    return placed, alias
+
+
+def _angles(graph, by_ring, limits, start, turn):
     """Ideal angle of every card, which nodes fold into "+N" (ring -> member ids)."""
     angles: dict[str, float] = {}
     alias: dict[str, str] = {}
@@ -208,24 +247,30 @@ def _angles(graph, by_ring, limits):
     hypotheses = fold(2)
     slots = len(hypotheses) + (1 if 2 in folded else 0)
     for index, node in enumerate(hypotheses):
-        angles[node.id] = _norm(-90.0 + index * 360.0 / slots)
+        angles[node.id] = _norm(start + index * 360.0 / slots)
     if 2 in folded:
-        angles["more:2"] = _norm(-90.0 + len(hypotheses) * 360.0 / slots)
+        angles["more:2"] = _norm(start + len(hypotheses) * 360.0 / slots)
+
+    turn = min(turn, 360.0 / max(slots, 1) / 3)
 
     def angle_of(node_id: str) -> float | None:
         return angles.get(alias.get(node_id, node_id))
 
-    # Checks: on the angle of the hypothesis they test.
+    def turned(node_id: str, turns: int = 1) -> float | None:
+        base = angle_of(node_id)
+        return None if base is None else _norm(base + turns * turn)
+
+    # Checks: one turn from the hypothesis they test.
     tests = {edge.dst: edge.src for edge in graph.edges if edge.kind == "tests"}
     actions = fold(3)
     groups: dict[float | None, list[str]] = {}
     for node in actions:
-        groups.setdefault(angle_of(tests.get(node.id, "")), []).append(node.id)
+        groups.setdefault(turned(tests.get(node.id, "")), []).append(node.id)
     _spread(groups, angles)
     if 3 in folded:
         angles["more:3"] = _free(angles)
 
-    # Evidence: on the angle of its check (through the tool result), else of the
+    # Evidence: one turn from its check (through the tool result), else two turns from the
     # hypothesis it is linked to.
     result_of = {edge.dst: edge.src for edge in graph.edges if edge.kind == "produced"}
     source = {edge.dst: edge.src for edge in graph.edges if edge.kind == "recorded"}
@@ -238,9 +283,9 @@ def _angles(graph, by_ring, limits):
     for node in evidence:
         origin = source.get(node.id, "")
         check = result_of.get(origin)
-        anchor = angle_of(check) if check else None
+        anchor = turned(check) if check else None
         if anchor is None:
-            anchor = angle_of(linked.get(node.id, ""))
+            anchor = turned(linked.get(node.id, ""), 2)
         groups.setdefault(anchor, []).append(node.id)
     _spread(groups, angles)
     if 4 in folded:
@@ -377,6 +422,7 @@ def _place_tool_results(graph, nodes: dict[str, Placed], alias: dict[str, str]) 
 def _edges(graph: MemoryGraph, nodes: dict[str, Placed], alias: dict[str, str]) -> list[PlacedEdge]:
     out: list[PlacedEdge] = []
     seen: set[str] = set()
+    labels: list[tuple[float, float]] = []
     for edge in graph.edges:
         if edge.kind == "sets_status":
             continue
@@ -391,10 +437,12 @@ def _edges(graph: MemoryGraph, nodes: dict[str, Placed], alias: dict[str, str]) 
         if edge.kind == "produced" or edge.kind == "recorded" and a.kind == "tool_result":
             path, mid = _split_path(graph, edge, nodes, alias)
         else:
-            control = (_bow((a.x, a.y), (b.x, b.y), BOW[edge.kind]) if edge.kind in BOW
+            control = (_clear_bow(a, b, nodes, labels) if edge.kind in EVIDENTIAL
                        else _control((a.x, a.y), (b.x, b.y)))
             path = _path((a.x, a.y), control, (b.x, b.y))
             mid = _curve_point((a.x, a.y), control, (b.x, b.y), 0.5)
+            if edge.kind in EVIDENTIAL:
+                labels.append(mid)
         out.append(PlacedEdge(
             key, src, dst, edge.kind, path, (round(mid[0], 2), round(mid[1], 2)),
             data={**edge.data, "ends": {src, dst}, "structural": edge.kind in STRUCTURE}))
@@ -431,14 +479,43 @@ def _control(a, b) -> tuple[float, float]:
     return (mid[0] + (CENTER[0] - mid[0]) * CURVE, mid[1] + (CENTER[1] - mid[1]) * CURVE)
 
 
+def _clear_bow(a: Placed, b: Placed, nodes: dict[str, Placed],
+               labels: list[tuple[float, float]]) -> tuple[float, float]:
+    """The control point of an evidence link: the gentlest bend whose curve does not run
+    under other cards and whose label covers neither a card nor another label."""
+    cards = [item for item in nodes.values() if item.kind != "tool_result"]
+    start, end = (a.x, a.y), (b.x, b.y)
+    best, best_cost = None, None
+    for share in BOWS:
+        control = _bow(start, end, share)
+        mid = _curve_point(start, control, end, 0.5)
+        covered = sum(_meets(mid, LABEL, (item.x, item.y), (item.w, item.h)) for item in cards)
+        covered += sum(_meets(mid, LABEL, other, LABEL) for other in labels)
+        if not (LABEL[0] / 2 <= mid[0] <= SCENE[0] - LABEL[0] / 2
+                and LABEL[1] / 2 <= mid[1] <= SCENE[1] - LABEL[1] / 2):
+            covered += 1
+        points = [_curve_point(start, control, end, step / 24) for step in range(1, 24)]
+        under = sum(_meets(point, (0, 0), (item.x, item.y), (item.w, item.h))
+                    for item in cards if item.id not in (a.id, b.id) for point in points)
+        cost = (covered, under)
+        if best_cost is None or cost < best_cost:
+            best, best_cost = control, cost
+        if cost == (0, 0):
+            break
+    return best
+
+
+def _meets(a, a_size, b, b_size) -> bool:
+    """Two boxes given by their centres and sizes overlap."""
+    return (abs(a[0] - b[0]) < (a_size[0] + b_size[0]) / 2
+            and abs(a[1] - b[1]) < (a_size[1] + b_size[1]) / 2)
+
+
 def _bow(a, b, share: float) -> tuple[float, float]:
-    """A control point beside the line a-b (an evidence link bends around the cards that
-    stand between its ends on one ray)."""
+    """A control point beside the line a-b, ``share`` of its length away."""
     mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     dx, dy = b[0] - a[0], b[1] - a[1]
-    length = math.hypot(dx, dy) or 1.0
-    reach = max(abs(share) * length, BOW_MIN) * (1 if share >= 0 else -1)
-    return (mid[0] - dy / length * reach, mid[1] + dx / length * reach)
+    return (mid[0] - dy * share, mid[1] + dx * share)
 
 
 def _curve_point(a, c, b, t) -> tuple[float, float]:

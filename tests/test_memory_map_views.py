@@ -39,13 +39,17 @@ def test_labels_and_captions(demo):
 def test_detail_rows(demo):
     data, reader, records, graph = demo
 
-    hypotheses = views.hypothesis_rows(records, graph)
+    names = views.table_names(records, views.short_names(graph))
+    hypotheses = views.hypothesis_rows(records, graph, names)
     assert [row["статус"] for row in hypotheses] == ["supported", "refuted"]
     assert "чому: All top-5 CPU processes are 'yes'" in hypotheses[0]["зв'язки"]
-    assert views.action_rows(records)[0]["параметри"] == '{"limit": 5}'
-    assert views.evidence_rows(records)[0]["хто оцінив"] == "rule"
-    assert len(views.observation_rows(records)) == 6
-    journal = views.journal_rows(records)
+    assert hypotheses[0]["id"] == "H1" and "supports E1 [" in hypotheses[0]["зв'язки"]
+    assert views.action_rows(records, names)[0]["результат"] == "результат A1"
+    assert views.action_rows(records, names)[0]["параметри"] == '{"limit": 5}'
+    assert views.evidence_rows(records, names)[0]["хто оцінив"] == "rule"
+    assert [row["id"] for row in views.observation_rows(records, names)] == [
+        "O1", "O2", "O3", "O4", "O5", "O6"]
+    journal = views.journal_rows(records, names)
     assert [row["#"] for row in journal] == list(range(1, 23))
     assert set(journal[0]) == {"#", "час", "хто", "що", "id", "подія", "зміна", "чому"}
 
@@ -67,7 +71,7 @@ def test_search_rows_and_summary(demo):
     assert views.search_summary(" ollama ", hits) == (
         "**ollama**: 1 refuted, 0 supported, 0 open — у 1 інцидентах")
     row = views.hypothesis_search_rows(hits)[0]
-    assert (row["статус"], row["−"], row["інцидент"]) == ("✗ refuted", 1,
+    assert (row["статус"], row["−"], row["інцидент"]) == ("refuted", 1,
                                                           "CPU overloaded (run 2)")
 
 
@@ -89,7 +93,7 @@ def test_short_names_badge_and_journal(demo):
     assert names[data["action"]] == "A1" and names[data["evidence"]] == "E1"
     assert names[data["result"]] == "результат A1"
     assert names[data["supports"]] == "E1 supports H1"
-    assert views.incident_badge(records, names) == "✓ resolved"
+    assert views.incident_badge(records, names) == "resolved"
 
     entries = views.journal_entries(records, names, len(records.events))
     assert entries[0] == {"what": "справа → RESOLVED", "who": "користувач",
@@ -102,14 +106,15 @@ def test_node_details_follow_the_replay_step(demo):
     data, _, records, graph = demo
     names = views.short_names(graph)
     final = views.node_details(graph, records, data["yes"], names)
-    assert final["head"] == "✓ H1 · SUPPORTED · origin user"
+    assert final["head"] == "H1 · SUPPORTED · origin user"
+    assert final["icon"] == "check"
     assert ("статус ставить", "правило") in final["rows"]
     assert any(link["accent"] and "E1 підтримує H1" in link["text"] for link in final["links"])
 
     step = next(index for index, event in enumerate(records.events, start=1)
                 if event.entity_id == data["yes"] and event.new_value == "testing")
     early = views.node_details(build_graph(records, step), records, data["yes"], names)
-    assert early["head"].startswith("? H1 · TESTING") or "H1 · TESTING" in early["head"]
+    assert early["head"].startswith("H1 · TESTING") and early["icon"] is None
     assert all("supported" not in value for _, value in early["rows"])
 
 
@@ -120,3 +125,15 @@ def test_replay_marks_and_totals(demo):
     totals = views.memory_totals(reader.incident_summaries(), 0)
     assert totals == {"cases": 1, "resolved": 1, "open": 0, "supported": 1, "refuted": 1,
                       "knowledge": 0}
+
+
+def test_shorten_replaces_record_ids(demo):
+    data, _, records, graph = demo
+    names = views.short_names(graph)
+    text = f"supported by tool evidence {data['evidence']} ({data['supports']}); no live contradicts"
+    assert views.shorten(text, names) == (
+        "supported by tool evidence E1 (E1 supports H1); no live contradicts")
+    other = "inc_" + "0a" * 16
+    assert views.shorten(f"as in {other}", names) == "as in справа"
+    assert views.shorten("rev_2 of get_disk_usage", names) == "rev_2 of get_disk_usage"
+    assert views.shorten(None, names) == ""

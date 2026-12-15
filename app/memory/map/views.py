@@ -7,7 +7,10 @@ the Ukrainian labels shown on the page.
 """
 
 import json
+import re
 
+from app.memory.ids import ID_PREFIXES
+from app.memory.map import icons
 from app.memory.map.graph import MemoryGraph, Node
 from app.memory.map.reader import HypothesisHit, IncidentRecords, IncidentSummary
 from app.memory.models import MemoryEvent, parse_utc
@@ -44,21 +47,36 @@ def search_summary(query: str, hits: list[HypothesisHit]) -> str:
 def hypothesis_search_rows(hits: list[HypothesisHit]) -> list[dict]:
     return [{
         "гіпотеза": hit.statement,
-        "статус": f"{STATUS_MARK.get(hit.status, '?')} {hit.status}",
+        "статус": hit.status,
         "інцидент": hit.incident_title, "статус інциденту": hit.incident_status,
         "дата": format_time(hit.incident_created_at), "+": hit.supports, "−": hit.contradicts,
-        "чому такий статус": hit.status_reason or "",
+        "чому такий статус": shorten(hit.status_reason),
     } for hit in hits]
 
 
-def replay_caption(step: int, total: int, event: MemoryEvent | None) -> str:
+# What an id without a short name is called (a record of another incident, a proposal, ...).
+ID_WORD = {"inc": "справа", "obs": "спостереження", "hyp": "гіпотеза", "act": "перевірка",
+           "tr": "результат", "ev": "доказ", "rel": "зв'язок", "kn": "знання", "evt": "подія",
+           "msg": "повідомлення", "prop": "пропозиція JULI"}
+RECORD_ID = re.compile(rf"\b({'|'.join(ID_PREFIXES.values())})_[0-9a-f]{{6,32}}\b")
+
+
+def shorten(text: str | None, names: dict[str, str] | None = None) -> str:
+    """Record ids in a text as the short names of the page: ``ev_2f2c…`` -> ``E1``. The full
+    ids are only under "full node data"."""
+    return RECORD_ID.sub(lambda match: (names or {}).get(match[0]) or ID_WORD[match[1]],
+                         text or "")
+
+
+def replay_caption(step: int, total: int, event: MemoryEvent | None,
+                   names: dict[str, str] | None = None) -> str:
     if event is None:
         return "**Крок 0** — до першої події."
     change = (f"{event.old_value} → {event.new_value}" if event.old_value
               else (event.new_value or ""))
     return (f"**Крок {step}/{total}** · {format_time(event.at)} · **{event.actor}** · "
-            f"{event.entity_type} `{event.entity_id}` {event.event} {change}"
-            + (f" · чому: {event.reason}" if event.reason else ""))
+            f"{event.entity_type} `{shorten(event.entity_id, names)}` {event.event} {change}"
+            + (f" · чому: {shorten(event.reason, names)}" if event.reason else ""))
 
 
 def node_label(node: Node) -> str:
@@ -77,44 +95,53 @@ def node_event_rows(records: IncidentRecords, node: Node) -> list[dict]:
             if event.entity_id == node.id or event.entity_id in members]
 
 
-def hypothesis_rows(records: IncidentRecords, graph: MemoryGraph) -> list[dict]:
+def table_names(records: IncidentRecords, names: dict[str, str]) -> dict[str, str]:
+    """``short_names`` for the tables, where every observation has its own ``O1``."""
+    return {**names, **{item.id: f"O{index}"
+                        for index, item in enumerate(records.observations, start=1)}}
+
+
+def hypothesis_rows(records: IncidentRecords, graph: MemoryGraph,
+                    names: dict[str, str]) -> list[dict]:
     links = {edge.data["id"]: edge.data for edge in graph.edges if "id" in edge.data}
     return [{
-        "id": item.id, "гіпотеза": item.statement, "статус": item.status,
-        "origin": item.origin, "чому такий статус": item.status_reason or "",
+        "id": shorten(item.id, names), "гіпотеза": item.statement, "статус": item.status,
+        "origin": item.origin, "чому такий статус": shorten(item.status_reason, names),
         "зв'язки": "; ".join(
-            f"{link.relation} {link.src_id} [{link.status}] чому: "
-            f"{links.get(link.id, {}).get('why') or 'не записано'}"
+            f"{link.relation} {shorten(link.src_id, names)} [{link.status}] чому: "
+            f"{shorten(links.get(link.id, {}).get('why'), names) or 'не записано'}"
             for link in records.relations if link.dst_id == item.id),
     } for item in records.hypotheses]
 
 
-def action_rows(records: IncidentRecords) -> list[dict]:
+def action_rows(records: IncidentRecords, names: dict[str, str]) -> list[dict]:
     return [{
-        "id": item.id, "інструмент": item.tool_name,
+        "id": shorten(item.id, names), "інструмент": item.tool_name,
         "параметри": json.dumps(item.parameters, ensure_ascii=False), "статус": item.status,
-        "ініціатор": item.initiator, "гіпотеза": item.hypothesis_id or "",
-        "результат": item.tool_result_id or "",
+        "ініціатор": item.initiator, "гіпотеза": shorten(item.hypothesis_id, names),
+        "результат": shorten(item.tool_result_id, names),
     } for item in records.actions]
 
 
-def evidence_rows(records: IncidentRecords) -> list[dict]:
+def evidence_rows(records: IncidentRecords, names: dict[str, str]) -> list[dict]:
     return [{
-        "id": item.id, "summary": item.summary, "якість": item.quality,
-        "хто оцінив": item.assessed_by, "джерело": f"{item.source_type} {item.source_ref or ''}",
+        "id": shorten(item.id, names), "summary": shorten(item.summary, names), "якість": item.quality,
+        "хто оцінив": item.assessed_by,
+        "джерело": f"{item.source_type} {shorten(item.source_ref, names)}",
     } for item in records.evidence]
 
 
-def observation_rows(records: IncidentRecords) -> list[dict]:
+def observation_rows(records: IncidentRecords, names: dict[str, str]) -> list[dict]:
     return [{
-        "id": item.id, "коли": format_time(item.observed_at), "statement": item.statement,
+        "id": shorten(item.id, names), "коли": format_time(item.observed_at), "statement": item.statement,
         "ресурс": item.resource or "", "значення": item.value, "свіжість": item.freshness,
-        "джерело": f"{item.source_type} {item.source_ref or ''}",
+        "джерело": f"{item.source_type} {shorten(item.source_ref, names)}",
     } for item in records.observations]
 
 
-def journal_rows(records: IncidentRecords) -> list[dict]:
-    return [{"#": index, **_event_row(event, full=True)}
+def journal_rows(records: IncidentRecords, names: dict[str, str]) -> list[dict]:
+    return [{"#": index, **{key: shorten(value, names)
+                            for key, value in _event_row(event, full=True).items()}}
             for index, event in enumerate(records.events, start=1)]
 
 
@@ -131,7 +158,6 @@ def _event_row(event: MemoryEvent, full: bool = False) -> dict:
 # --- Memory page v2: the HUD panels -----------------------------------------------------------
 
 ACTOR_WORD = {"user": "користувач", "rule": "правило", "llm": "LLM"}
-INCIDENT_MARK = {"open": "●", "investigating": "◐", "resolved": "✓", "unresolved": "✗"}
 KIND_WORD = {"incident": "інцидент", "observation": "спостереження",
              "observation_group": "спостереження", "hypothesis": "гіпотеза",
              "action": "перевірка", "tool_result": "результат інструмента",
@@ -185,9 +211,9 @@ def short_names(graph: MemoryGraph) -> dict[str, str]:
 
 
 def incident_badge(records: IncidentRecords, names: dict[str, str]) -> str:
-    """``✓ resolved · причина H1``"""
+    """``resolved · причина H1`` (the page draws the status icon before it)."""
     incident = records.incident
-    text = f"{INCIDENT_MARK.get(incident.status, '·')} {incident.status}"
+    text = incident.status
     cause = incident.root_cause_hypothesis_id
     if cause and cause in names:
         text += f" · причина {names[cause]}"
@@ -210,7 +236,7 @@ def journal_entries(records: IncidentRecords, names: dict[str, str], step: int,
         else:
             what = f"{name} · {event.event}"
         entries.append({"what": what, "who": ACTOR_WORD.get(event.actor, event.actor),
-                        "why": event.reason or "", "accent": event.new_value == "supported"})
+                        "why": shorten(event.reason, names), "accent": event.new_value == "supported"})
     return entries
 
 
@@ -227,9 +253,11 @@ def node_details(graph: MemoryGraph, records: IncidentRecords, node_id: str,
     name = names.get(node.id, node.id)
     data = node.data
     rows: list[tuple[str, str]] = []
+    icon = None
     if node.kind == "hypothesis":
         status = data.get("status", "proposed")
-        head = f"{STATUS_MARK.get(status, '·')} {name} · {status.upper()} · origin {data.get('origin', '?')}"
+        icon = icons.OF_STATUS.get(status)
+        head = f"{name} · {status.upper()} · origin {data.get('origin', '?')}"
         text = data.get("statement", "")
         record = next((item for item in records.hypotheses if item.id == node.id), None)
         rows.append(("статус ставить", ACTOR_WORD.get(data.get("status_by") or data.get("by"),
@@ -241,7 +269,8 @@ def node_details(graph: MemoryGraph, records: IncidentRecords, node_id: str,
     elif node.kind == "incident":
         incident = records.incident
         status = (data.get("statuses") or [incident.status])[-1]   # of the Replay step
-        head = f"{INCIDENT_MARK.get(status, '·')} справа · {status}"
+        icon = icons.OF_STATUS.get(status)
+        head = f"справа · {status}"
         text = incident.symptom_text
         rows.append(("відкрито", format_time(incident.created_at)))
         if incident.resolution_summary:
@@ -279,10 +308,11 @@ def node_details(graph: MemoryGraph, records: IncidentRecords, node_id: str,
         phrase = (f"{names.get(edge.src, edge.src)} {word} {names.get(edge.dst, edge.dst)}")
         if edge.data.get("status") == "refuted":
             phrase += " (відкликано)"
-        links.append({"text": phrase, "why": edge.data.get("why") or "",
+        links.append({"text": shorten(phrase, names), "why": shorten(edge.data.get("why"), names),
                       "accent": edge.kind == "supports" and edge.data.get("status") != "refuted",
                       "other": other})
-    return {"head": head, "text": text, "rows": rows, "links": links,
+    rows = [(label, shorten(value, names)) for label, value in rows]
+    return {"icon": icon, "head": head, "text": shorten(text, names), "rows": rows, "links": links,
             "kind": KIND_WORD.get(node.kind, node.kind)}
 
 

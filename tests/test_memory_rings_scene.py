@@ -5,9 +5,10 @@ import re
 import pytest
 
 from app import palette
-from app.memory.map import rings, rings_scene
+from app.memory.map import icons, rings, rings_scene
 from app.memory.map.graph import build_graph
 from app.memory.map.reader import MemoryReader
+from app.tools import registry
 from app.ui import memory_rings
 
 from conftest import BOTH_DB_MODES
@@ -60,8 +61,8 @@ def test_tree_names_the_case_and_every_card_is_a_button(demo):
         assert card["attrs"]["role"] == "button" and card["attrs"]["tabindex"] == "0"
         assert card["attrs"]["aria-label"]
     words = texts(tree)
-    assert "✓ H1 · SUPPORTED" in words and "✗ H2 · REFUTED" in words
-    assert "A1 · list_top_processes" in words or any(w.startswith("A1 · list_top") for w in words)
+    assert "H1 · SUPPORTED" in words and "H2 · REFUTED" in words
+    assert "A1 · ПЕРЕВІРКА" in words and "list_top_processes" in words
     assert "E1 · ДОКАЗ" in words and "СИМПТОМ" in words and "ПІДТРИМУЄ" in words
     assert "СУПЕРЕЧИТЬ" in words and "правило" in words
 
@@ -111,7 +112,8 @@ def test_filters_hide_node_types_and_link_classes(demo):
     assert ids["yes"] not in nodes_of(tree) and ids["incident"] in nodes_of(tree)
 
     tree = rings_scene.scene(full, placed, links="evidential")
-    kinds = {item["attrs"]["d"] for item in walk(tree) if item["tag"] == "path"}
+    kinds = {item["attrs"]["d"] for item in walk(tree) if item["tag"] == "path"
+             and "data-src" in item["attrs"]}
     assert len(kinds) == 2                        # supports and contradicts only
     tree = rings_scene.scene(full, placed, links="structural")
     assert "ПІДТРИМУЄ" not in texts(tree)
@@ -142,7 +144,8 @@ def test_only_brand_colours_and_no_gold_on_the_paper(demo):
     assert colours(dark) <= brand and colours(paper) <= brand
     assert palette.GOLD not in colours(paper)
     assert not any(item["tag"] in ("filter", "radialGradient") for item in walk(paper))
-    assert paper["children"][0]["attrs"]["fill"] == palette.PAPER_FIELD
+    assert paper["children"][0]["attrs"]["fill"] == palette.PAPER == "#FFFFFF"
+    assert palette.PAPER_FIELD not in {item["attrs"].get("fill") for item in paper["children"]}
 
 
 @BOTH_DB_MODES
@@ -231,3 +234,54 @@ def test_page_html_escapes_record_text():
     out += memory_style.journal([{"what": evil, "who": evil, "why": evil, "accent": True}])
     out += memory_style.title(evil, evil, evil) + memory_style.chips([(evil, True)])
     assert "<img" not in out
+
+
+# --- the cards: whole names, icons ------------------------------------------------------------
+
+def test_every_tool_name_fits_its_card():
+    width = rings.SIZE["action"][0] - 2 * rings_scene.PAD
+    for name in registry.TOOL_REGISTRY:
+        assert rings_scene._fit(name, width, rings_scene.MONO_WIDTH) == name
+
+
+def test_the_card_shows_the_gist_of_the_evidence():
+    width = rings.SIZE["evidence"][0] - 2 * rings_scene.PAD
+
+    def lines(summary):
+        return rings_scene._wrap(rings_scene.gist(summary), width, rings_scene.SANS_WIDTH,
+                                 rings_scene.EVIDENCE_LINES)
+
+    top = ("Top 5 of 493 processes by CPU over 1.0 s (100% = one core): yes (pid 4242) 100.9%, "
+           "yes (pid 4243) 99.9%, yes (pid 4244) 99.8%, yes (pid 4245) 99.5%, "
+           "yes (pid 4246) 99.0%")
+    shown = " ".join(lines(top))
+    assert shown.startswith("Top 5 CPU: yes 100.9%, yes 99.9%") and "pid" not in shown
+    for whole in ("Disk usage 89.3% (25.31 GiB free of 233.18 GiB)",
+                  "Memory usage 42.1% (13.00 GiB used of 31.00 GiB)",
+                  "Process 4242 (yes): running, CPU 99.0% over 1.0 s, RSS 1.75 MiB",
+                  "Network counters since boot over 5 interfaces: received 1234.5 MiB, "
+                  "sent 123.4 MiB"):
+        assert not any("…" in line for line in lines(whole)), whole
+    assert rings_scene.gist("a note by the user") == "a note by the user"
+
+
+@BOTH_DB_MODES
+def test_status_marks_are_shapes_not_font_glyphs(demo):
+    ids, _, full = demo
+    for theme in ("dark", "paper"):
+        tree = rings_scene.scene(full, rings.layout(full), theme=theme)
+        cards = nodes_of(tree)
+        for node_id, name in ((ids["yes"], "ri-check"), (ids["ollama"], "ri-cross")):
+            assert any(name in item["attrs"].get("class", "") for item in walk(cards[node_id]))
+        assert not re.search("[✓✗◐●]", rings_scene.to_svg(tree))
+
+
+def test_icons_are_self_contained():
+    import base64
+
+    assert set(icons.OF_STATUS.values()) == set(icons.SHAPES)
+    for name in icons.SHAPES:
+        head, body = icons.uri(name, palette.GOLD).split(",", 1)
+        assert head == "data:image/svg+xml;base64"
+        text = base64.b64decode(body).decode()
+        assert text.startswith("<svg ") and palette.GOLD in text and "{c}" not in text

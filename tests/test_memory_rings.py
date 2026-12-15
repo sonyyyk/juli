@@ -72,6 +72,26 @@ def on_ring(item) -> bool:
     return abs(value - 1) < 0.01
 
 
+def quadrants(placed) -> set[tuple[bool, bool]]:
+    """Quadrants around the symptom that hold a card (a card on an axis is in none)."""
+    return {(item.x > CENTER[0], item.y > CENTER[1]) for item in placed.nodes.values()
+            if item.kind not in ("incident", "tool_result")
+            and abs(item.x - CENTER[0]) > 20 and abs(item.y - CENTER[1]) > 20}
+
+
+def label_boxes(placed):
+    w, h = rings.LABEL
+    return [(edge.mid[0] - w / 2, edge.mid[1] - h / 2, edge.mid[0] + w / 2, edge.mid[1] + h / 2)
+            for edge in placed.edges if edge.kind in rings.EVIDENTIAL]
+
+
+def covered_labels(placed):
+    """Evidence link labels that cover a card."""
+    return [(box, item.id) for box in label_boxes(placed) for item in placed.nodes.values()
+            if item.kind != "tool_result" and box[0] < item.box()[2] and item.box()[0] < box[2]
+            and box[1] < item.box()[3] and item.box()[1] < box[3]]
+
+
 SHAPES = [(h, c, o) for h in range(0, 9) for c in (0, 1, 2) for o in (0, 1, 6)]
 
 
@@ -95,13 +115,13 @@ def test_every_card_is_on_its_ring_inside_the_scene_without_overlaps(shape):
             assert item.ring == expected
 
 
-def test_a_check_stands_on_the_angle_of_its_hypothesis():
-    placed = layout(synthetic(2, 1, 1))   # hypotheses at -90 and 90: nothing to slide
+def test_a_chain_turns_clockwise_from_its_hypothesis():
+    placed = layout(synthetic(2, 1, 1))   # hypotheses opposite each other: nothing to slide
     for h in range(2):
         hypothesis, check = placed.nodes[f"hyp_{h}"], placed.nodes[f"act_{h}_0"]
         evidence = placed.nodes[f"ev_{h}_0"]
-        assert check.angle == pytest.approx(hypothesis.angle)
-        assert evidence.angle == pytest.approx(check.angle)
+        assert rings._signed(check.angle, hypothesis.angle) == pytest.approx(45)
+        assert rings._signed(evidence.angle, check.angle) == pytest.approx(45)
 
 
 def test_checks_stay_near_their_hypothesis_when_slid():
@@ -111,15 +131,22 @@ def test_checks_stay_near_their_hypothesis_when_slid():
         assert rings._diff(hypothesis.angle, check.angle) <= 45
 
 
-def test_hypotheses_start_at_the_top_in_order():
+def test_hypotheses_start_at_the_upper_left_in_order():
     placed = layout(synthetic(3, 0, 0))
-    assert [round(placed.nodes[f"hyp_{h}"].angle) for h in range(3)] == [-90, 30, 150]
+    assert [round(placed.nodes[f"hyp_{h}"].angle) for h in range(3)] == [-135, -15, 105]
 
 
 def test_observations_take_the_freest_sector():
-    placed = layout(synthetic(2, 1, 6))   # hypotheses up and down: observations at the side
+    placed = layout(synthetic(2, 1, 6))   # two chains up and down: observations at the side
     group = placed.nodes["observations"]
     assert rings._diff(group.angle, 180) <= 10 or rings._diff(group.angle, 0) <= 10
+
+
+@pytest.mark.parametrize("shape", [(3, 1, 1), (3, 2, 1), (4, 1, 6), (4, 2, 1), (5, 1, 1),
+                                   (6, 1, 1)])
+def test_usual_cases_fold_nothing(shape):
+    placed = layout(synthetic(*shape))
+    assert not [item for item in placed.nodes.values() if item.kind == "more"]
 
 
 def test_too_many_cards_fold_into_plus_n():
@@ -203,6 +230,7 @@ def test_case_002_cpu_lays_out_without_overlaps(demo):
     placed = layout(full, root_cause_id=records.incident.root_cause_hypothesis_id)
 
     assert not overlaps(placed) and inside(placed)
+    assert len(quadrants(placed)) >= 3 and not covered_labels(placed)
     assert {"observations", demo["yes"], demo["ollama"], demo["action"], demo["result"],
             demo["evidence"]} <= set(placed.nodes)
     # Closed without a root cause: the supported hypothesis is the cause.
@@ -227,6 +255,7 @@ def test_case_001_disk_lays_out_without_overlaps(repo):
     placed = layout(build_graph(records))
 
     assert not overlaps(placed) and inside(placed)
+    assert len(quadrants(placed)) >= 3 and not covered_labels(placed)
     assert placed.present == set(placed.nodes)
 
 

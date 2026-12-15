@@ -14,7 +14,8 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from app.memory.map import rings, rings_scene, views
+from app import palette
+from app.memory.map import icons, rings, rings_scene, views
 from app.memory.map.dot import to_dot
 from app.memory.map.graph import build_graph, event_node_id
 from app.memory.map.reader import MemoryMapError, MemoryReader, filter_incidents
@@ -24,8 +25,10 @@ from app.ui import memory_rings
 from app.ui import memory_style as hud
 
 STATUSES = ["усі", "open", "investigating", "resolved", "unresolved"]
-STATUS_LABEL = {"усі": "УСІ", "open": "● open", "investigating": "◐ investigating",
-                "resolved": "✓ resolved", "unresolved": "✗ unresolved"}
+# Labels of buttons and pills are Markdown: the icons are embedded SVG images there.
+ICON = {name: icons.markdown(name, palette.GREEN_LIGHT) for name in icons.SHAPES}
+STATUS_LABEL = {"усі": "УСІ", **{status: f"{ICON[icons.OF_STATUS[status]]} {status}"
+                                 for status in STATUSES[1:]}}
 MODES = (("incident", "ІНЦИДЕНТ"), ("search", "ПОШУК ГІПОТЕЗ"))
 KIND_LABEL = {"observation": "спостереження", "hypothesis": "гіпотези",
               "action": "перевірки", "evidence": "докази"}
@@ -108,9 +111,9 @@ with left:
             current = shown[0].id
         for item in shown:
             state = "on" if item.id == current else "off"
-            label = (f"{item.title}\n{views.INCIDENT_MARK.get(item.status, '·')} {item.status} · "
-                     f"{views.format_time(item.created_at)[:5]} · ✓{item.supported} "
-                     f"✗{item.refuted}")
+            label = (f"{item.title}\n{STATUS_LABEL.get(item.status, item.status)} · "
+                     f"{views.format_time(item.created_at)[:5]} · {ICON['check']}{item.supported} "
+                     f"{ICON['cross']}{item.refuted}")
             st.button(label, key=f"mr-case-{state}-{item.status}-{item.id}",
                       on_click=open_incident, args=(item.id,), width="stretch")
         if not shown:
@@ -159,7 +162,7 @@ if mode == "search":
             target = st.selectbox(
                 "Відкрити інцидент", [hit.incident_id for hit in hits],
                 format_func=lambda incident_id: next(
-                    f"{hit.incident_title} ({incident_id[:12]})" for hit in hits
+                    f"{hit.incident_title} · {views.format_time(hit.incident_created_at)}" for hit in hits
                     if hit.incident_id == incident_id),
                 key="hypothesis_target")
             st.button("Відкрити", on_click=open_incident, args=(target,))
@@ -221,7 +224,7 @@ with right:
             if node is None:
                 st.caption("Це згорнуті вузли «+N»: їхні дані — у таблицях нижче.")
             else:
-                st.json(node.data, expanded=True)
+                st.json({"id": node.id, **node.data}, expanded=True)
                 if node.kind == "tool_result":
                     result = next(item for item in records.tool_results if item.id == selected)
                     st.json({"payload": result.payload, "error": result.error}, expanded=False)
@@ -241,7 +244,7 @@ with right:
                       help="Крок назад", disabled=step == 0)
             st.button("▶", key="mr-step-forward", on_click=move, args=(1, total),
                       help="Крок уперед", disabled=step >= total)
-        st.caption(views.replay_caption(step, total, snapshot.current_event))
+        st.caption(views.replay_caption(step, total, snapshot.current_event, names))
 
     st.html(hud.heading("Журнал пам'яті"))
     st.html(hud.journal(views.journal_entries(records, names, step)))
@@ -252,13 +255,14 @@ with right:
 # --- the tables behind "all events" -----------------------------------------------------------
 
 if st.session_state["mr_tables"]:
+    labels = views.table_names(records, names)
     with st.container(key="mr-hud-tables"):
         for heading, rows in (
-            ("Гіпотези", views.hypothesis_rows(records, full)),
-            ("Перевірки", views.action_rows(records)),
-            ("Докази", views.evidence_rows(records)),
-            (f"Спостереження ({len(records.observations)})", views.observation_rows(records)),
-            (f"Журнал ({len(records.events)})", views.journal_rows(records)),
+            ("Гіпотези", views.hypothesis_rows(records, full, labels)),
+            ("Перевірки", views.action_rows(records, labels)),
+            ("Докази", views.evidence_rows(records, labels)),
+            (f"Спостереження ({len(records.observations)})", views.observation_rows(records, labels)),
+            (f"Журнал ({len(records.events)})", views.journal_rows(records, labels)),
         ):
             st.html(hud.heading(heading))
             st.dataframe(style.styled(rows), hide_index=True, width="stretch")

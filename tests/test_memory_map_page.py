@@ -2,6 +2,7 @@
 ``streamlit.testing``."""
 
 from pathlib import Path
+import re
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -17,6 +18,10 @@ PAGE = str(Path(__file__).resolve().parent.parent / "app" / "views" / "memory.py
 @pytest.fixture
 def demo(memory_db, monkeypatch):
     return build_demo(monkeypatch)
+
+
+GLYPHS = re.compile("[✓✗◐●]")
+RECORD_ID = re.compile(r"\b(inc|obs|hyp|act|tr|ev|rel|prop)_[0-9a-f]{6,}")
 
 
 def page() -> AppTest:
@@ -43,9 +48,11 @@ def test_page_lists_opens_and_shows_the_case(demo):
     assert not app.exception
     case = button(app, demo["incident"])
     assert case.key.startswith("mr-case-on-resolved-")
-    assert "CPU overloaded (run 2)" in case.label and "✓1 ✗1" in case.label
+    assert "CPU overloaded (run 2)" in case.label and re.search(r"\)1 !\[\]\(\S+\)1$", case.label)
+    assert not GLYPHS.search(" ".join(item.label for item in app.button))
     text = html(app)
-    assert "CPU overloaded (run 2)" in text and "✓ resolved" in text
+    assert "CPU overloaded (run 2)" in text and re.search(r'mr-badge resolved"><img [^>]+>resolved', text)
+    assert not GLYPHS.search(text)
     for chip in ("6 спостережень", "2 гіпотези", "1 перевірка", "1 доказ", "22 події"):
         assert chip in text
     # The cause (the supported hypothesis) is chosen at first: its details are shown.
@@ -107,7 +114,7 @@ def test_replay_steps_back_and_forward(demo):
     assert "Replay · крок 14 / 22" in html(app)
     assert any(item.value.startswith("**Крок 14/22**") for item in app.caption)
     # No cause yet at that step: the incident is chosen, with the status of that step.
-    assert "◐ справа · investigating" in html(app)
+    assert "справа · investigating" in html(app)
     app.session_state["mr_node"] = demo["yes"]
     app.run()
     assert "H1 · TESTING" in html(app) and "SUPPORTED" not in html(app)
@@ -187,3 +194,21 @@ def test_page_without_a_database(tmp_path, monkeypatch):
 
     assert any("does not exist" in item.value for item in app.error)
     assert not missing.exists()
+
+
+def test_full_ids_only_in_the_full_node_data(demo):
+    app = page()
+    button(app, "mr-tables").click().run()
+    for step in range(22, -1, -1):
+        assert not app.exception
+        assert not RECORD_ID.search(html(app)), step
+        assert not RECORD_ID.search(" ".join(item.value for item in app.caption)), step
+        if step:
+            button(app, "mr-step-back").click().run()
+    inside = app.expander[0].dataframe
+    tables = [item.value for item in app.dataframe][len(inside):]
+    assert len(tables) == 5
+    for table in tables:
+        assert not RECORD_ID.search(table.to_csv())
+    # The full id is still there, under "full node data".
+    assert demo["incident"] in app.expander[0].json[0].value
