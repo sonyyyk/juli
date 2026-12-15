@@ -44,7 +44,7 @@ def add_incident_parser(
     """Register ``incident`` and its subcommands on the main parser."""
     incident = subparsers.add_parser("incident", help="open, inspect and close incidents")
     commands = incident.add_subparsers(dest="incident_command", required=True,
-                                       metavar="{open,start,list,show,close,reopen,check,observe,hypothesis,link,"
+                                       metavar="{open,start,list,show,close,mistake,reopen,check,observe,hypothesis,link,"
                                                "chat,proposals,accept,reject}")
 
     def command(name: str, help_text: str, handler) -> argparse.ArgumentParser:
@@ -61,6 +61,8 @@ def add_incident_parser(
 
     listed = command("list", "list incidents", _list)
     listed.add_argument("--status", choices=INCIDENT_STATUSES, help="show only this status")
+    listed.add_argument("--all", action="store_true",
+                        help="also the incidents closed as opened by mistake")
 
     shown = command("show", "show an incident with its records and event history", _show)
     shown.add_argument("id", help="incident id or a unique prefix (8+ characters)")
@@ -73,6 +75,11 @@ def add_incident_parser(
     outcome.add_argument("--unresolved", dest="outcome", action="store_const",
                          const="unresolved", help="the investigation ended without a resolution")
     closed.add_argument("--summary", required=True, help="what was found or done")
+
+    mistaken = command("mistake", "close an open or investigating incident as opened by mistake; "
+                       "it leaves the lists and statistics, nothing is deleted", _mistake)
+    mistaken.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+    mistaken.add_argument("--reason", required=True, help="why it was a mistake")
 
     reopened = command("reopen", "reopen a closed incident (back to investigating)", _reopen)
     reopened.add_argument("id", help="incident id or a unique prefix (8+ characters)")
@@ -144,11 +151,12 @@ def add_incident_parser(
     chatted.add_argument("message", help="your message")
 
     listed_proposals = command("proposals", "list JULI's proposals for an incident", _proposals)
-    listed_proposals.add_argument("id", help="incident id or a unique prefix (8+ characters)")
+    listed_proposals.add_argument("id", nargs="?", help="incident id or a unique prefix (8+ "
+                                  "characters); may be left out with --stats: all incidents")
     listed_proposals.add_argument("--all", action="store_true",
                                   help="all proposals, not only pending ones")
     listed_proposals.add_argument("--stats", action="store_true",
-                                  help="counts for the incident: turns, parse results, "
+                                  help="counts: turns, parse results, "
                                        "proposals, shares, median latency")
 
     accepted = command("accept", "accept a pending proposal: the record is made now (a "
@@ -210,6 +218,17 @@ def _close(args: argparse.Namespace, repository: MemoryRepository) -> int:
         )
     return _change(repository, incident_id, args.outcome, resolution_summary=_required(
         args.summary, "--summary"))
+
+
+def _mistake(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    incident_id = repository.resolve_incident_id(args.id)
+    before = repository.get("incident", incident_id)
+    after = repository.close_as_mistake(incident_id, actor=ACTOR,
+                                        reason=_required(args.reason, "--reason"))
+    print(f"Incident {after.id}: {before.status} -> {after.status} (opened by mistake)")
+    print("Hidden from the lists and statistics; nothing was deleted. "
+          "See it with: main.py incident list --all")
+    return 0
 
 
 def _reopen(args: argparse.Namespace, repository: MemoryRepository) -> int:
@@ -367,6 +386,11 @@ def _chat(args: argparse.Namespace, repository: MemoryRepository) -> int:
 
 
 def _proposals(args: argparse.Namespace, repository: MemoryRepository) -> int:
+    if args.id is None:
+        if not args.stats:
+            raise ValueError("give an incident id, or --stats for all incidents")
+        print(format_stats(repository.proposal_stats(), overall=True))
+        return 0
     incident_id = repository.resolve_incident_id(args.id)
     if args.stats:
         print(format_stats(repository.proposal_stats(incident_id)))
@@ -474,7 +498,7 @@ def format_proposal(proposal, aliases: dict[str, str], label: str | None = None)
     return "\n".join(lines)
 
 
-def format_stats(stats: dict) -> str:
+def format_stats(stats: dict, overall: bool = False) -> str:
     def counts(values: dict) -> str:
         return ", ".join(f"{key} {value}" for key, value in values.items()) or "none"
 
@@ -482,7 +506,7 @@ def format_stats(stats: dict) -> str:
         return "n/a" if value is None else f"{value * 100:.0f}%"
 
     latency = stats["median_latency_ms"]
-    return "\n".join([
+    lines = [
         f"Turns:        {stats['turns']} ({counts(stats['parse_status'])})",
         f"Proposals:    {stats['proposals']} ({counts(stats['by_kind'])})",
         f"Validation:   {counts(stats['validation'])}; valid {share(stats['valid_share'])}",
@@ -491,7 +515,14 @@ def format_stats(stats: dict) -> str:
         f"Consistency:  {counts(stats['consistency'])} (inconsistent links are caught by "
         "the guard)" if stats["consistency"] else "Consistency:  no link proposals",
         f"Median latency: {'n/a' if latency is None else f'{latency / 1000:.1f} s'}",
-    ])
+    ]
+    if overall:
+        lines.append(f"Opened by mistake: {stats['excluded_mistakes']} incident(s), not counted "
+                     "above")
+    elif stats["opened_by_mistake"]:
+        lines.append("This incident was opened by mistake: it does not count in the overall "
+                     "statistics.")
+    return "\n".join(lines)
 
 
 def _observe(args: argparse.Namespace, repository: MemoryRepository) -> int:
@@ -518,7 +549,12 @@ def _observe(args: argparse.Namespace, repository: MemoryRepository) -> int:
 
 
 def _list(args: argparse.Namespace, repository: MemoryRepository) -> int:
-    incidents = repository.list_incidents(args.status)
+    found = repository.list_incidents(args.status)
+    incidents = [item for item in found if args.all or not item.opened_by_mistake]
+    hidden = len(found) - len(incidents)
+    if hidden:
+        print(f"{hidden} incident(s) opened by mistake not shown; add --all to see them.",
+              file=sys.stderr)
     if not incidents:
         print("No incidents." if args.status is None else f"No incidents with status {args.status}.")
         return 0
@@ -555,6 +591,7 @@ def format_incident_table(incidents: list[Incident]) -> str:
     lines = [f"{'ID':<{width}}  {'STATUS':<13}  {'OPENED (UTC)':<19}  TITLE"]
     lines += [
         f"{item.id:<{width}}  {item.status:<13}  {_time(item.created_at):<19}  {_line(item.title)}"
+        + ("  [opened by mistake]" if item.opened_by_mistake else "")
         for item in incidents
     ]
     return "\n".join(lines)
@@ -609,7 +646,8 @@ def format_incident(incident: Incident, observations: list, hypotheses: list,
     lines = [
         f"Incident {incident.id}",
         f"Title:      {_line(incident.title)}",
-        f"Status:     {incident.status}",
+        f"Status:     {incident.status}"
+        + (" (opened by mistake)" if incident.opened_by_mistake else ""),
         f"Opened by:  {incident.opened_by}",
         f"Created:    {_time(incident.created_at)} UTC",
         f"Updated:    {_time(incident.updated_at)} UTC",

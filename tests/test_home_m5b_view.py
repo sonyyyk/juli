@@ -5,6 +5,7 @@ import pytest
 from conftest import BOTH_DB_MODES, investigating_incident
 
 from app import palette
+from app.i18n import UK
 from app.memory import home_view
 from test_memory_consistency import CHROME, YES, YES_TOP, top_evidence
 from test_memory_proposal_repo import turn
@@ -95,7 +96,7 @@ def test_link_cards_carry_the_guard_badge_and_the_buttons(cpu, hypothesis, relat
 
 def test_badges_are_palette_status_badges_that_differ_by_fill():
     fills = {key: palette.HYPOTHESIS_STYLE[style][0]
-             for key, (style, _, _) in home_view.CONSISTENCY_BADGE.items()}
+             for key, (style, _) in home_view.CONSISTENCY_BADGE.items()}
     assert len(set(fills.values())) == 3
     assert fills["not_checkable"] == palette.GOLD and fills["inconsistent"] == palette.BORDER
 
@@ -127,15 +128,15 @@ def test_stale_and_expired_cards(cpu):
     repo.change_incident_status(incident.id, "unresolved", actor="user",
                                 resolution_summary="gone")
     cards = items(repo, incident.id)[0].cards
-    assert [c.decision for c in cards] == ["застаріла: справа змінилася, поки ви вирішували",
-                                           "застаріла: справу закрито"]
+    assert [c.decision for c in cards] == ["застаріла: інцидент змінився, поки ви вирішували",
+                                           "застаріла: інцидент закрито"]
 
 
 def test_an_unchecked_answer_has_a_note(cpu):
     repo, incident, *_ = cpu
     repo.record_turn(incident.id, "Просто текст", "m", "invalid_json", {"latency_ms": 1}, [])
     [item] = items(repo, incident.id)
-    assert item.note == home_view.PARSE_NOTE and item.cards == []
+    assert item.note == UK("case.parse_note") and item.cards == []
 
 
 # --- case actions ---------------------------------------------------------------------------------

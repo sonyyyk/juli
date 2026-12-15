@@ -9,6 +9,7 @@ and widget keys give the class ``st-key-<key>``): every selector of this page is
 from html import escape
 
 from app import palette
+from app.i18n import UK
 from app.memory.map import icons
 from app.palette import rgba
 
@@ -175,7 +176,8 @@ def scale(marks: list[tuple[float, str]], step: int) -> str:
 def tiles(totals: dict) -> str:
     knowledge = totals["knowledge"]
     items = (
-        ("gold", totals["cases"], f"справи<br>{totals['resolved']} розв'язано · "
+        ("gold", totals["cases"], UK.plural("memory.tile_incidents", totals["cases"])
+                                  + f"<br>{totals['resolved']} розв'язано · "
                                   f"{totals['open']} відкрито"),
         ("accent", totals["supported"], icons.html("check", LIGHT) + "гіпотези<br>підтверджено"),
         ("", totals["refuted"], icons.html("cross", SAGE) + "гіпотези<br>спростовано"),

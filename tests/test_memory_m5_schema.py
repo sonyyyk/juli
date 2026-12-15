@@ -17,6 +17,7 @@ from app.memory.models import Hypothesis, IncidentMessage, LLMProposal, Translat
 from app.memory.transitions import check_create, check_transition
 
 pytestmark = BOTH_DB_MODES
+LATEST = database.MIGRATIONS[-1][0]
 
 AT = "2026-12-14T10:00:00+00:00"
 V2_TABLES = ("incidents", "observations", "hypotheses", "diagnostic_actions", "tool_results",
@@ -74,16 +75,18 @@ def test_v2_database_migrates_keeps_rows_and_backs_up_a_verified_v2_copy(db_path
     version_two_database(db_path)
     before = rows(db_path)
 
-    assert database.ensure_schema() == 3
+    assert database.ensure_schema() == LATEST
 
-    assert run(db_path, "PRAGMA user_version") == [(3,)]
+    assert run(db_path, "PRAGMA user_version") == [(LATEST,)]
     tables = {name for (name,) in run(db_path, "SELECT name FROM sqlite_master "
                                                "WHERE type = 'table'")}
     assert NEW_TABLES <= tables
     after = rows(db_path)
-    # every old row is kept; hypotheses gain a NULL claim column at the end
-    assert {t: after[t] for t in V2_TABLES if t != "hypotheses"} == \
-        {t: before[t] for t in V2_TABLES if t != "hypotheses"}
+    # every old row is kept; hypotheses gain a NULL claim (v3), incidents a 0 mark (v4)
+    changed = ("hypotheses", "incidents")
+    assert {t: after[t] for t in V2_TABLES if t not in changed} == \
+        {t: before[t] for t in V2_TABLES if t not in changed}
+    assert after["incidents"] == [(*row, 0) for row in before["incidents"]]
     assert [row[:-1] for row in after["hypotheses"]] == before["hypotheses"]
     assert run(db_path, "SELECT claim FROM hypotheses") == [(None,)]
 
@@ -105,7 +108,7 @@ def test_second_ensure_schema_makes_no_new_backup(db_path):
     version_two_database(db_path)
     database.ensure_schema()
     copies = sorted(db_path.parent.glob("juli.db.backup-*"))
-    assert database.ensure_schema() == 3
+    assert database.ensure_schema() == LATEST
     assert sorted(db_path.parent.glob("juli.db.backup-*")) == copies
 
 

@@ -78,7 +78,8 @@ def psi_avg10(result: dict | None, resource: str) -> float | None:
 
 
 def memory_count(path: Path | None = None) -> int | None:
-    """Verified knowledge + supported hypotheses, read-only; None when it cannot be read."""
+    """Verified knowledge + supported hypotheses (not of incidents opened by mistake),
+    read-only; None when it cannot be read."""
     from app.memory.map.reader import connect_read_only  # the D7 read-only connection
     try:
         connection = connect_read_only(path)
@@ -87,7 +88,8 @@ def memory_count(path: Path | None = None) -> int | None:
     try:
         row = connection.execute(
             "SELECT (SELECT COUNT(*) FROM knowledge WHERE status = 'verified')"
-            " + (SELECT COUNT(*) FROM hypotheses WHERE status = 'supported')").fetchone()
+            " + (SELECT COUNT(*) FROM hypotheses WHERE status = 'supported' AND incident_id"
+            "    NOT IN (SELECT id FROM incidents WHERE opened_by_mistake = 1))").fetchone()
         return int(row[0])
     except db_driver.ERRORS:
         return None

@@ -80,6 +80,14 @@ CSS = f"""<style>
   border-radius: 14px !important; color: {TEXT} !important; padding: 10px 14px; }}
 [class*="st-key-case-testing-"] button {{ border: 1.5px solid {GOLD} !important;
   box-shadow: 0 0 14px {rgba(GOLD, 0.22)}; }}
+[class*="st-key-home-row-"] {{ gap: 6px; }}
+[class*="st-key-row-"] {{ gap: 8px; }}
+[class*="st-key-row-"] button {{ border-radius: 999px !important; min-height: 34px;
+  padding: 2px 14px; }}
+[class*="st-key-row-"] button p {{ font-size: 15px; }}
+[class*="st-key-home-row-"] {{ margin-bottom: 6px; }}
+.st-key-home-panel [data-testid="stExpander"] summary p {{ font-size: 15.5px;
+  color: {rgba(TEXT, MUTED)}; }}
 .st-key-home-new button {{ width: 100%; background: transparent !important;
   border: 1px dashed {palette.SAGE} !important; border-radius: 14px !important;
   color: {TEXT} !important; }}
@@ -99,7 +107,7 @@ CSS = f"""<style>
 /* a case: actions (T5) */
 .st-key-home-actions {{ gap: 8px; }}
 .st-key-home-actions button {{ border-radius: 999px !important; }}
-.st-key-home-close-form, .st-key-home-reopen-form {{ background: {palette.SURFACE2};
+.st-key-home-close-form, .st-key-home-reopen-form, .st-key-home-mistake-form {{ background: {palette.SURFACE2};
   border: 1px solid {rgba(TEXT, 0.1)}; border-radius: 14px; padding: 12px 14px; gap: 8px; }}
 /* the case chat and proposal cards (M5b) */
 .home-section {{ font-size: 13.5px; color: {rgba(TEXT, MUTED)}; text-transform: uppercase;

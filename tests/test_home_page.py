@@ -131,7 +131,7 @@ def open_case(title="Disk is filling up", testing=False):
 
 def test_the_cases_panel_lists_open_cases_with_the_counter(monkeypatch):
     ensure_schema()
-    build_demo(monkeypatch)                      # a resolved case: not listed
+    build_demo(monkeypatch)                      # a resolved case: only in the folded list
     tested = open_case("Logs grow", testing=True)
     plain = open_case("Fan is loud")
     app, _ = home()
@@ -140,7 +140,7 @@ def test_the_cases_panel_lists_open_cases_with_the_counter(monkeypatch):
     assert not app.exception
     keys = [button.key for button in app.button]
     assert f"case-testing-{tested.id}" in keys and f"case-plain-{plain.id}" in keys
-    assert "Закриті інциденти — на сторінці «Пам'ять»" in html(app)
+    assert [item.label for item in app.expander] == ["Закриті інциденти · 1"]
     assert "new_case" in keys
 
 
@@ -156,7 +156,7 @@ def test_a_case_shows_its_chronology_without_a_chat_field(monkeypatch):
     page = html(app)
     assert "← усі інциденти" in [button.label for button in app.button]
     assert "доказ · list_top_processes:" in page and "підтримує гіпотезу" in page
-    assert "Справу закрито. Відкрийте її знову" in page  # the demo case is resolved
+    assert "Інцидент закрито. Відкрийте його знову" in page  # the demo case is resolved
     assert not app.chat_input  # the case chat is only for a case under investigation (M5b)
     assert memory_rows() == before  # reading a case writes nothing
 

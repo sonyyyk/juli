@@ -338,7 +338,7 @@ def test_stats(cpu_case):
         "by_kind": {"hypothesis": 1, "link": 1, "check": 1}, "validation": {"valid": 3},
         "status": {"pending": 2, "rejected": 1}, "consistency": {"inconsistent": 1},
         "valid_share": 1.0, "accepted_share_of_valid": 0.0, "inconsistent": 1,
-        "median_latency_ms": 8000.0,
+        "median_latency_ms": 8000.0, "excluded_mistakes": 0, "opened_by_mistake": False,
     }
 
 

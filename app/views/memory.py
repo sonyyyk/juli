@@ -21,6 +21,7 @@ from app.memory.map.graph import build_graph, event_node_id
 from app.memory.map.reader import MemoryMapError, MemoryReader, filter_incidents
 from app.memory.models import parse_utc
 from app import streamlit_style as style
+from app.ui import lang as ui_lang
 from app.ui import memory_rings
 from app.ui import memory_style as hud
 
@@ -39,6 +40,7 @@ st.set_page_config(page_title="JULI Memory", page_icon=str(style.FAVICON), layou
 style.apply()
 st.markdown(hud.CSS, unsafe_allow_html=True)
 reader = MemoryReader()
+tr = ui_lang.current()
 st.session_state.setdefault("mr_mode", "incident")
 st.session_state.setdefault("mr_tables", False)
 
@@ -50,6 +52,13 @@ def open_incident(incident_id: str) -> None:
     st.session_state["incident"] = incident_id
     st.session_state["mr_mode"] = "incident"
     st.query_params["incident"] = incident_id
+
+
+def to_home(incident_id: str) -> None:
+    """Open the incident on Home (its actions and chat)."""
+    st.session_state["home_panel"] = "case"
+    st.session_state["home_case"] = incident_id
+    st.switch_page("views/home.py")
 
 
 def set_mode(mode: str) -> None:
@@ -65,7 +74,10 @@ def toggle_tables() -> None:
 
 
 try:
-    summaries = reader.incident_summaries()
+    # Incidents opened by mistake appear only with the filter, and never in the totals.
+    with_mistakes = bool(st.session_state.get("show_mistakes"))
+    everything = reader.incident_summaries(mistakes=True)
+    summaries = [item for item in everything if with_mistakes or not item.opened_by_mistake]
     to_check = reader.cases_to_check()
     knowledge = len(reader.knowledge_items())
 except MemoryMapError as error:
@@ -77,7 +89,7 @@ if "incident" not in st.session_state and st.query_params.get("incident"):
     st.session_state["incident"] = st.query_params["incident"]
 
 # The period sits in the bottom bar but filters the list on the left: read it first.
-days = [parse_utc(item.created_at).date() for item in summaries if parse_utc(item.created_at)]
+days = [parse_utc(item.created_at).date() for item in everything if parse_utc(item.created_at)]
 first_day = min(days) if days else date.today()
 last_day = max(days) if days else date.today()
 period = st.session_state.get("period", (first_day, last_day))
@@ -97,6 +109,8 @@ with left:
                           format_func=STATUS_LABEL.get, label_visibility="collapsed")
         only_refuted = st.checkbox("є refuted", key="only_refuted")
         only_conflict = st.checkbox("конфлікт доказів", key="only_conflict")
+        st.checkbox(tr("memory.show_mistakes"), key="show_mistakes",
+                    help=tr("memory.show_mistakes_help"))
         tools = [ALL_TOOLS] + sorted({tool for item in summaries for tool in item.tools})
         tool = st.selectbox("Інструмент", tools, key="tool")
         newest = st.selectbox("Порядок", ["найновіші", "найстаріші"], key="sort") == "найновіші"
@@ -111,7 +125,9 @@ with left:
             current = shown[0].id
         for item in shown:
             state = "on" if item.id == current else "off"
-            label = (f"{item.title}\n{STATUS_LABEL.get(item.status, item.status)} · "
+            shown_status = (tr.word("incident_status", "mistake") if item.opened_by_mistake
+                            else STATUS_LABEL.get(item.status, item.status))
+            label = (f"{item.title}\n{shown_status} · "
                      f"{views.format_time(item.created_at)[:5]} · {ICON['check']}{item.supported} "
                      f"{ICON['cross']}{item.refuted}")
             st.button(label, key=f"mr-case-{state}-{item.status}-{item.id}",
@@ -122,7 +138,7 @@ with left:
     st.html(hud.heading("Що перевірити далі"))
     with st.container(key="mr-hud-next"):
         if not to_check:
-            st.html('<div class="mr-note">Відкритих справ, що чекають перевірки, немає.</div>')
+            st.html(f'<div class="mr-note">{hud.escape(tr("memory.nothing_to_check"))}</div>')
         for item in to_check:
             parts = []
             if item.testing:
@@ -131,11 +147,9 @@ with left:
                 parts.append(f"пропозицій JULI: {item.pending}")
             st.html(f'<div class="mr-check">{hud.escape(item.title)}'
                     f'<small>{hud.escape(" · ".join(parts))}</small></div>')
-            if st.button("До справи на Головній →", key=f"mr-go-{item.incident_id}",
+            if st.button(tr("memory.go_to_incident"), key=f"mr-go-{item.incident_id}",
                          width="stretch"):
-                st.session_state["home_panel"] = "case"
-                st.session_state["home_case"] = item.incident_id
-                st.switch_page("views/home.py")
+                to_home(item.incident_id)
 
 # --- centre: mode switch, the case and its rings ----------------------------------------------
 
@@ -153,7 +167,7 @@ if mode == "search":
         st.html(hud.heading("Пошук гіпотез між інцидентами"))
         text = st.text_input("Гіпотеза містить", key="hypothesis_query",
                              placeholder="наприклад: Ollama")
-        hits = reader.search_hypotheses(text)
+        hits = reader.search_hypotheses(text, mistakes=with_mistakes)
         if text.strip():
             st.markdown(views.search_summary(text, hits))
         if hits:
@@ -202,6 +216,13 @@ links = st.session_state.get("links") or "all"
 with centre:
     st.html(hud.title(records.incident.title, views.incident_badge(records, names),
                       records.incident.status))
+    if records.incident.opened_by_mistake:
+        with st.container(key="mr-mistake", horizontal=True, vertical_alignment="center"):
+            st.html('<div class="mr-note">' + hud.escape(tr(
+                "memory.mistake_reason", reason=records.incident.resolution_summary or "—"))
+                + "</div>")
+            if st.button(tr("memory.open_on_home"), key="mr-mistake-home"):
+                to_home(incident_id)
     st.html(hud.chips(views.count_chips(records)))
     tree = rings_scene.scene(snapshot, placed, lang=lang, selected=selected,
                              highlight=event_node_id(snapshot, event) if event else None,

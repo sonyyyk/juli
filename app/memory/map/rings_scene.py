@@ -40,7 +40,7 @@ LABELS = {
            "legend": ("1 спостереження", "2 гіпотези", "3 перевірки", "4 докази"),
            "chain": "ланцюжок причини", "against": "суперечить",
            "title": "Пам'ять JULI: «{title}» ({date})", "step": "крок {step} з {total}",
-           "graph": "Кільця справи «{title}»"},
+           "graph": "Кільця інциденту «{title}»"},
     "en": {"lang": "en", "symptom": "SYMPTOM", "evidence": "EVIDENCE", "check": "CHECK", "supports": "SUPPORTS",
            "contradicts": "CONTRADICTS", "rule": "rule", "more": "{n} more",
            "observations": "{n} observations", "error": "error",

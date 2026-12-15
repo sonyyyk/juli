@@ -16,7 +16,7 @@ from app.memory.models import (
     MemoryEvent, MemoryRelation, StoredToolResult, parse_utc,
 )
 
-MEMORY_SCHEMA_VERSION = 3
+MEMORY_SCHEMA_VERSION = 4
 
 
 class MemoryMapError(RuntimeError):
@@ -72,6 +72,7 @@ class IncidentSummary:
     has_refuted: bool = False
     has_conflict: bool = False
     tools: set[str] = field(default_factory=set)
+    opened_by_mistake: bool = False
     search_text: str = ""  # title, symptom, hypotheses, evidence (casefolded)
 
 
@@ -138,15 +139,18 @@ class MemoryReader:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path
 
-    def incident_summaries(self) -> list[IncidentSummary]:
-        """Every incident with counters, flags and searchable text, oldest first."""
+    def incident_summaries(self, mistakes: bool = False) -> list[IncidentSummary]:
+        """Every incident with counters, flags and searchable text, oldest first; those
+        opened by mistake only with ``mistakes``."""
         connection = connect_read_only(self.path)
         try:
             summaries = {row["id"]: IncidentSummary(
                 id=row["id"], title=row["title"], status=row["status"],
                 created_at=row["created_at"], symptom=row["symptom_text"],
+                opened_by_mistake=bool(row["opened_by_mistake"]),
                 search_text=f"{row['title']}\n{row['symptom_text']}")
-                for row in connection.execute("SELECT * FROM incidents ORDER BY rowid")}
+                for row in connection.execute("SELECT * FROM incidents ORDER BY rowid")
+                if mistakes or not row["opened_by_mistake"]}
             tool_links = _link_counts(connection, LIVE_TOOL_LINKS)
             for row in connection.execute(
                     "SELECT id, incident_id, status, statement FROM hypotheses"):
@@ -177,9 +181,10 @@ class MemoryReader:
             summary.search_text = summary.search_text.casefold()
         return list(summaries.values())
 
-    def search_hypotheses(self, query: str) -> list[HypothesisHit]:
+    def search_hypotheses(self, query: str, mistakes: bool = False) -> list[HypothesisHit]:
         """Hypotheses whose statement contains ``query`` (case-insensitive), with
-        their incident, newest incident first."""
+        their incident, newest incident first; those of incidents opened by mistake only
+        with ``mistakes``."""
         needle = (query or "").strip().casefold()
         if not needle:
             return []
@@ -189,7 +194,8 @@ class MemoryReader:
             rows = connection.execute(
                 "SELECT h.*, i.title AS incident_title, i.status AS incident_status, "
                 "i.created_at AS incident_created_at FROM hypotheses h "
-                "JOIN incidents i ON i.id = h.incident_id ORDER BY h.rowid").fetchall()
+                "JOIN incidents i ON i.id = h.incident_id WHERE ? OR i.opened_by_mistake = 0 "
+                "ORDER BY h.rowid", (int(mistakes),)).fetchall()
         finally:
             connection.close()
         hits = [HypothesisHit(
@@ -246,12 +252,14 @@ class MemoryReader:
         return records
 
     def hypothesis_decisions(self) -> list[HypothesisDecision]:
-        """Every hypothesis with who and when last set its status (home graph)."""
+        """Every hypothesis with who and when last set its status (home graph); none of an
+        incident opened by mistake."""
         connection = connect_read_only(self.path)
         try:
             rows = connection.execute(
                 "SELECT h.*, i.title AS incident_title, i.status AS incident_status "
-                "FROM hypotheses h JOIN incidents i ON i.id = h.incident_id ORDER BY h.rowid"
+                "FROM hypotheses h JOIN incidents i ON i.id = h.incident_id "
+                "WHERE i.opened_by_mistake = 0 ORDER BY h.rowid"
             ).fetchall()
             events = {}
             for event in connection.execute(

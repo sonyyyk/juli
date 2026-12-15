@@ -95,7 +95,7 @@ def test_close_resolved_with_the_only_supported_hypothesis_and_expire(cpu, repo)
     app = page(incident.id)
     button(app, "case_close").click().run()
     page_text = html(app)
-    assert "1 пропозиція JULI, що чекає рішення, стануть застарілими." in page_text
+    assert "1 пропозиція JULI чекає рішення; вона стане застарілою." in page_text
     assert app.selectbox(key="close_cause").value == yes.id  # the only supported one
     app.text_area(key="close_summary").input("Stopped the yes processes")
     button(app, "close_confirm").click().run()
@@ -304,3 +304,100 @@ def test_a_failed_model_answer_is_kept_and_explained(cpu, repo):
     app, _ = chat_turn(incident.id, '{"reply": "обірвано')
     assert "Відповідь не вдалося перевірити" in html(app)
     assert repo.list_messages(incident.id)[-1].parse_status == "invalid_json"
+
+
+# --- the incident list: the action of each status in its row ---------------------------------------
+
+def cases(**state):
+    app = AppTest.from_file(str(APP / "views" / "home.py"), default_timeout=30)
+    app.session_state["home_panel"] = "cases"
+    for key, value in state.items():
+        app.session_state[key] = value
+    return app.run()
+
+
+def tab(app):
+    return button(app, "tab-active-cases").label
+
+
+def test_rows_offer_the_action_of_their_status(cpu, repo):
+    running, *_ = cpu
+    fresh = repo.open_incident("Fan is loud", "Шумить", actor="user")
+    closed = repo.open_incident("Old", "Було", actor="user")
+    repo.change_incident_status(closed.id, "investigating", actor="user")
+    repo.change_incident_status(closed.id, "unresolved", actor="user", resolution_summary="gone")
+    app = cases()
+    assert not app.exception and tab(app) == "Інциденти **2**"
+    assert {key for key in keys(app) if key.startswith("row-")} == {
+        f"row-{fresh.id}-start", f"row-{fresh.id}-mistake",
+        f"row-{running.id}-close", f"row-{running.id}-mistake", f"row-{closed.id}-reopen"}
+    assert button(app, f"row-{fresh.id}-start").label == "Почати розслідування"
+    assert "new_case" in keys(app)
+
+    button(app, f"row-{fresh.id}-start").click().run()
+    assert repo.get("incident", fresh.id).status == "investigating"
+    assert f"row-{fresh.id}-close" in keys(app)
+
+
+def test_close_and_reopen_in_the_row(cpu, repo):
+    incident, _, _, yes = cpu
+    app = cases()
+    button(app, f"row-{incident.id}-close").click().run()
+    assert app.selectbox(key="close_cause").value == yes.id
+    app.text_area(key="close_summary").input("Stopped yes")
+    button(app, "close_confirm").click().run()
+    assert not app.exception and repo.get("incident", incident.id).status == "resolved"
+    assert tab(app) == "Інциденти **0**" and "Відкритих інцидентів немає." in html(app)
+    button(app, f"row-{incident.id}-reopen").click().run()
+    app.text_input(key="reopen_reason").input("Hot again")
+    button(app, "reopen_confirm").click().run()
+    assert not app.exception and repo.get("incident", incident.id).status == "investigating"
+
+
+def test_only_one_form_is_open_at_a_time(cpu, repo):
+    incident, *_ = cpu
+    other = repo.open_incident("Fan is loud", "Шумить", actor="user")
+    app = cases()
+    button(app, f"row-{incident.id}-close").click().run()
+    app.text_area(key="close_summary").input("half a summary")
+    button(app, f"row-{other.id}-mistake").click().run()
+    assert not app.exception
+    assert "mistake_confirm" in keys(app) and "close_confirm" not in keys(app)
+
+
+@pytest.mark.parametrize("where", ["row", "case"])
+def test_opened_by_mistake(cpu, repo, where):
+    from test_memory_proposal_repo import turn
+
+    incident, *_ = cpu
+    _, [pending] = turn(repo, incident.id, {"kind": "check", "tool": "get_cpu_usage"})
+    app = cases() if where == "row" else page(incident.id)
+    button(app, f"row-{incident.id}-mistake" if where == "row" else "case_mistake").click().run()
+    assert "Нічого не видаляється" in html(app)
+    button(app, "mistake_confirm").click().run()
+    assert "Напишіть, чому інцидент відкрито помилково." in html(app)
+    assert repo.get("incident", incident.id).status == "investigating"
+    app.text_input(key="mistake_reason").input("duplicate")
+    button(app, "mistake_confirm").click().run()
+    assert not app.exception
+    closed = repo.get("incident", incident.id)
+    assert (closed.status, closed.opened_by_mistake) == ("unresolved", 1)
+    assert repo.get("llm_proposal", pending.id).status == "expired"
+    # back on the list: gone from it, from the counter and from the closed ones
+    assert tab(app) == "Інциденти **0**" and not app.expander
+    assert "закрито як відкритий помилково" in html(app)
+    assert not [key for key in keys(app) if incident.id in key]
+
+
+def test_home_in_english(cpu, repo):
+    """The dictionary already works both ways (the switch itself is package 5)."""
+    import re
+
+    incident, *_ = cpu
+    app = cases(juli_lang="en")
+    labels = [b.label for b in app.button]
+    assert "Incidents **1**" in labels and "Close…" in labels
+    app = page(incident.id, juli_lang="en")
+    button(app, "case_close").click().run()
+    texts = [b.label for b in app.button] + [a.label for a in app.text_area]
+    assert not [text for text in texts if re.search("[А-Яа-яіїєґ]", text)]

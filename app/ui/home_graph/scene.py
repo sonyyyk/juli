@@ -8,6 +8,7 @@ Colours come from ``app.palette``; fonts are the local ones of the app.
 
 from app import palette
 from app.config import PROJECT_ROOT
+from app.i18n import UK, Translator
 from app.memory.home_view import EMPTY_HINTS, Card
 from app.palette import rgba
 from app.ui.home_graph import layout
@@ -181,7 +182,8 @@ def strip_items(vitals, thresholds: dict | None) -> list[dict]:
 
 
 def state(cards: list[Card], alert: bool, strip: list[dict], reduce: bool = False,
-          logo: dict | None = None, watch: dict | None = None) -> dict:
+          logo: dict | None = None, watch: dict | None = None,
+          tr: Translator = UK) -> dict:
     """``logo`` ({"src", "title"}) and ``watch`` ({"text", "fresh"}) are set by the JS on the
     header logo and the panel's status line: the page's one refresh updates them too."""
     places = layout.place([card.key for card in cards])
@@ -199,7 +201,7 @@ def state(cards: list[Card], alert: bool, strip: list[dict], reduce: bool = Fals
             "path": where.path, "end": [round(where.end[0], 1), round(where.end[1], 1)],
             "branch": branch,
         })
-    return {"cards": out, "hints": [] if cards else list(EMPTY_HINTS[:HINT_SLOTS]),
+    return {"cards": out, "hints": [] if cards else [tr(key) for key in EMPTY_HINTS[:HINT_SLOTS]],
             "alert": bool(alert), "strip": strip, "reduce": bool(reduce), "fps": FPS,
             "period": BREATH_PERIOD, "refresh": REFRESH_SECONDS, "logo": logo or {},
             "watch": watch or {}}

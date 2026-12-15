@@ -9,7 +9,7 @@ C14). Invariant 6 is served by ``list_recommendable_knowledge`` and
 
 The repository never calls tools or the LLM; it only records what callers
 report. Stored tool output is sanitized (``app.memory.sanitize``) before the
-payload limit (C13). It needs schema version 3 (``ensure_schema()``).
+payload limit (C13). It needs schema version 4 (``ensure_schema()``).
 """
 
 from collections.abc import Callable, Iterator
@@ -59,7 +59,9 @@ from app.memory.transitions import (
 from app.tools.registry import get_tool_metadata
 
 
-MEMORY_SCHEMA_VERSION = 3
+MEMORY_SCHEMA_VERSION = 4
+# The journal reason of an incident closed as opened by mistake starts with this.
+MISTAKE_PREFIX = "OPENED BY MISTAKE: "
 # C13: payloads above this size (serialized JSON, UTF-8 bytes) are truncated.
 PAYLOAD_LIMIT_BYTES = 64 * 1024
 _PREVIEW_MARGIN_BYTES = 256
@@ -107,7 +109,7 @@ SANITIZED_FIELDS: dict[str, tuple[str, ...]] = {
 }
 NOT_FREE_TEXT: dict[str, tuple[str, ...]] = {
     "incidents": ("id", "status", "opened_by", "root_cause_hypothesis_id", "created_at",
-                  "updated_at", "closed_at"),
+                  "updated_at", "closed_at", "opened_by_mistake"),
     "observations": ("id", "incident_id", "kind", "observed_at", "freshness", "source_type",
                      "source_ref", "value"),
     "hypotheses": ("id", "incident_id", "origin", "origin_knowledge_id", "status", "created_at",
@@ -212,6 +214,9 @@ class MemoryRepository:
                 event = "reopened"
                 changes["closed_at"] = None
                 changes["root_cause_hypothesis_id"] = None
+                if incident.opened_by_mistake:  # it is a real incident after all
+                    changes["opened_by_mistake"] = 0
+                    changes["resolution_summary"] = None
             if root_cause_hypothesis_id is not None:
                 if new_status != "resolved":
                     raise InvariantViolation("a root cause can only be set when resolving")
@@ -226,6 +231,30 @@ class MemoryRepository:
                         old=incident.status, new=new_status, reason=reason)
             if new_status in INCIDENT_CLOSED:
                 self._expire_pending(connection, now, incident.id, new_status)
+        return updated
+
+    def close_as_mistake(self, incident_id: str, actor: str, reason: str) -> Incident:
+        """The user closes an ``open`` or ``investigating`` incident that was opened by
+        mistake: ``unresolved`` with the mark ``opened_by_mistake``, in one transaction with
+        the journal entry and the expiry of its pending proposals. Nothing is deleted;
+        reopening clears the mark.
+
+        ``open -> unresolved`` is allowed only here: an ordinary close still needs an
+        investigation (``change_incident_status``)."""
+        if check_actor(actor) != "user":
+            raise ActorNotAllowed("only the user marks an incident as opened by mistake")
+        reason = _required_text(reason, "reason")
+        with self._write() as (connection, now):
+            incident = self._load(connection, "incident", incident_id)
+            if incident.status in INCIDENT_CLOSED:
+                raise InvalidTransition(f"incident {incident.id} is already closed "
+                                        f"({incident.status})")
+            updated = self._update(connection, incident, {
+                "status": "unresolved", "opened_by_mistake": 1, "resolution_summary": reason,
+                "closed_at": now, "updated_at": now})
+            self._event(connection, "incident", incident.id, "status_changed", actor, now,
+                        old=incident.status, new="unresolved", reason=MISTAKE_PREFIX + reason)
+            self._expire_pending(connection, now, incident.id, "opened by mistake")
         return updated
 
     # --- observations -------------------------------------------------------------
@@ -1345,11 +1374,18 @@ class MemoryRepository:
 
     def proposal_stats(self, incident_id: str | None = None) -> dict[str, Any]:
         """Counts for the thesis (section 7.1): turns, parse results, proposals by
-        kind / validation / status / consistency, shares and the median latency."""
+        kind / validation / status / consistency, shares and the median latency.
+
+        Over all incidents, those opened by mistake are left out and only counted
+        (``excluded_mistakes``). Asked about one such incident, its own numbers are given
+        with ``opened_by_mistake``."""
+        mistaken = {item.id for item in self.list_incidents() if item.opened_by_mistake}
+        left_out = set() if incident_id else mistaken
         messages = [m for m in (self.list_messages(incident_id) if incident_id else
                                 self._query(IncidentMessage, "SELECT * FROM incident_messages"))
-                    if m.role == "assistant"]
-        proposals = self.list_proposals(incident_id)
+                    if m.role == "assistant" and m.incident_id not in left_out]
+        proposals = [p for p in self.list_proposals(incident_id)
+                     if p.incident_id not in left_out]
         latencies = sorted(m.usage["latency_ms"] for m in messages
                            if m.usage and isinstance(m.usage.get("latency_ms"), (int, float)))
         valid = [p for p in proposals if p.validation == "valid"]
@@ -1366,6 +1402,8 @@ class MemoryRepository:
                 sum(p.status == "accepted" for p in valid), len(valid)),
             "inconsistent": sum(p.consistency == INCONSISTENT for p in proposals),
             "median_latency_ms": _median(latencies),
+            "excluded_mistakes": len(left_out),
+            "opened_by_mistake": incident_id in mistaken,
         }
 
     def _pending_proposal(self, connection: sqlite3.Connection, proposal_id: str) -> LLMProposal:

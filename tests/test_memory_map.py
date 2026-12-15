@@ -64,7 +64,7 @@ def test_old_schema_is_reported_not_migrated(tmp_path):
     connection = raw_connect(path)
     connection.execute("PRAGMA user_version = 1")
     connection.close()
-    with pytest.raises(MemoryMapError, match="schema version 3, found 1"):
+    with pytest.raises(MemoryMapError, match="schema version 4, found 1"):
         MemoryReader(path).incident_summaries()
     connection = raw_connect(path)
     assert connection.execute("PRAGMA user_version").fetchone()[0] == 1

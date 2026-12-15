@@ -114,7 +114,7 @@ def test_replay_steps_back_and_forward(demo):
     assert "Replay · крок 14 / 22" in html(app)
     assert any(item.value.startswith("**Крок 14/22**") for item in app.caption)
     # No cause yet at that step: the incident is chosen, with the status of that step.
-    assert "справа · investigating" in html(app)
+    assert "інцидент · investigating" in html(app)
     app.session_state["mr_node"] = demo["yes"]
     app.run()
     assert "H1 · TESTING" in html(app) and "SUPPORTED" not in html(app)
@@ -124,7 +124,7 @@ def test_replay_steps_back_and_forward(demo):
 
 def test_journal_shows_the_last_events_and_opens_the_tables(demo):
     app = page()
-    assert "справа → RESOLVED" in html(app)
+    assert "інцидент → RESOLVED" in html(app)
     button(app, "mr-tables").click().run()
 
     assert not app.exception
@@ -212,3 +212,22 @@ def test_full_ids_only_in_the_full_node_data(demo):
         assert not RECORD_ID.search(table.to_csv())
     # The full id is still there, under "full node data".
     assert demo["incident"] in app.expander[0].json[0].value
+
+
+def test_mistaken_incidents_appear_only_with_the_filter(demo):
+    from app.memory import MemoryRepository
+
+    repo = MemoryRepository()
+    wrong = repo.open_incident("Opened by accident", "нічого", actor="user")
+    repo.close_as_mistake(wrong.id, actor="user", reason="випадковий клік")
+    app = page()
+    assert not app.exception and not [b for b in app.button if wrong.id in b.key]
+    totals = html(app)[html(app).index("mr-tiles"):]
+    app.checkbox(key="show_mistakes").check().run()
+    [row] = [b for b in app.button if wrong.id in b.key]
+    assert "відкритий помилково" in row.label
+    assert html(app)[html(app).index("mr-tiles"):] == totals  # not counted
+    row.click().run()
+    assert not app.exception
+    assert "Відкритий помилково: випадковий клік" in html(app)
+    assert "mr-mistake-home" in [b.key for b in app.button]

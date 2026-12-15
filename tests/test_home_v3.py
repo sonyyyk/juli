@@ -9,6 +9,7 @@ import pytest
 
 from app import palette
 from app.core.database import ensure_schema
+from app.i18n import UK
 from app.memory import home_view as hv
 from app.memory.ids import new_id
 from app.memory.map.reader import HypothesisDecision, IncidentSummary, MemoryReader
@@ -82,7 +83,7 @@ def test_the_same_statement_of_two_cases_is_one_card_that_opens_the_newest_case(
 
 def test_empty_memory_gives_hints_instead_of_cards():
     data = scene.state([], alert=False, strip=[])
-    assert data["cards"] == [] and data["hints"] == list(hv.EMPTY_HINTS[:3])
+    assert data["cards"] == [] and data["hints"] == [UK(key) for key in hv.EMPTY_HINTS]
     assert len(data["hints"]) == 3
     with_card = scene.state(hv.graph_cards([decision()]), alert=False, strip=[])
     assert with_card["hints"] == []

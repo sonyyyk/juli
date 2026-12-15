@@ -189,6 +189,8 @@ class Incident(_Record):
     root_cause_hypothesis_id: str | None = None
     resolution_summary: str | None = None
     closed_at: str | None = None
+    # 1: closed as "opened by mistake"; hidden from the lists and left out of the statistics.
+    opened_by_mistake: int = 0
 
     JSON_FIELDS = ("host_context",)
 
@@ -204,6 +206,10 @@ class Incident(_Record):
         _timestamp("created_at", self.created_at)
         _timestamp("updated_at", self.updated_at)
         _timestamp("closed_at", self.closed_at, required=False)
+        if type(self.opened_by_mistake) is not int or self.opened_by_mistake not in (0, 1):
+            raise ValueError("opened_by_mistake must be 0 or 1")
+        if self.opened_by_mistake and self.status != "unresolved":
+            raise ValueError("only an unresolved incident can be opened by mistake")
 
 
 @dataclass(frozen=True)

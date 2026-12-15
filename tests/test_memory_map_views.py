@@ -96,10 +96,10 @@ def test_short_names_badge_and_journal(demo):
     assert views.incident_badge(records, names) == "resolved"
 
     entries = views.journal_entries(records, names, len(records.events))
-    assert entries[0] == {"what": "справа → RESOLVED", "who": "користувач",
+    assert entries[0] == {"what": "інцидент → RESOLVED", "who": "користувач",
                           "why": entries[0]["why"], "accent": False}
     early = views.journal_entries(records, names, 2)
-    assert [entry["what"] for entry in early] == ["справа → INVESTIGATING", "справа · створено"]
+    assert [entry["what"] for entry in early] == ["інцидент → INVESTIGATING", "інцидент · створено"]
 
 
 def test_node_details_follow_the_replay_step(demo):
@@ -134,6 +134,6 @@ def test_shorten_replaces_record_ids(demo):
     assert views.shorten(text, names) == (
         "supported by tool evidence E1 (E1 supports H1); no live contradicts")
     other = "inc_" + "0a" * 16
-    assert views.shorten(f"as in {other}", names) == "as in справа"
+    assert views.shorten(f"as in {other}", names) == "as in інцидент"
     assert views.shorten("rev_2 of get_disk_usage", names) == "rev_2 of get_disk_usage"
     assert views.shorten(None, names) == ""

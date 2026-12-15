@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import hashlib
 from pathlib import Path
 import sqlite3
 from typing import Callable
@@ -306,6 +307,24 @@ def _migration_3_incident_chat(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+# Package 1 of docs/improvements_visual_2026-12-15.md: an incident opened by mistake is
+# closed and hidden, never deleted. Existing rows get 0. The second condition keeps the
+# mark on ``unresolved`` incidents only, so reopening must clear it.
+MEMORY_SCHEMA_V4 = (
+    """
+    ALTER TABLE incidents ADD COLUMN opened_by_mistake INTEGER NOT NULL DEFAULT 0
+        CHECK (opened_by_mistake IN (0, 1)
+               AND (opened_by_mistake = 0 OR status = 'unresolved'))
+    """,
+)
+
+
+def _migration_4_opened_by_mistake(connection: sqlite3.Connection) -> None:
+    """Add ``incidents.opened_by_mistake``; existing rows are kept."""
+    for statement in MEMORY_SCHEMA_V4:
+        connection.execute(statement)
+
+
 # Ordered (version, migration) pairs. The schema version is stored in
 # ``PRAGMA user_version``. A migration must use ``connection.execute`` only,
 # because ensure_schema() runs it inside a transaction.
@@ -313,6 +332,7 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _migration_1_system_snapshots),
     (2, _migration_2_memory),
     (3, _migration_3_incident_chat),
+    (4, _migration_4_opened_by_mistake),
 ]
 
 
@@ -416,8 +436,8 @@ def copy_database(connection, target: Path, *, key: str | None, encrypted: bool)
     """Copy the open database into the new file ``target`` (mode 0600) and verify it.
 
     An encrypted database is copied encrypted with the same key (SQLite's backup API
-    through SQLCipher). The row counts and the copy come from one read transaction,
-    so a concurrent writer cannot make them disagree. Raises on any failure.
+    through SQLCipher). The row counts, the content digests and the copy come from one
+    read transaction, so a concurrent writer cannot make them disagree. Raises on any failure.
     """
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     create_private_file(target)  # never reuses an existing file
@@ -428,13 +448,15 @@ def copy_database(connection, target: Path, *, key: str | None, encrypted: bool)
         connection.execute("BEGIN")
         try:
             counts = table_counts(connection)
+            digests = table_digests(connection)
             connection.backup(destination)
         finally:
             connection.execute("COMMIT")
     finally:
         connection.isolation_level = previous
         destination.close()
-    _verify_backup(target, version, expected_counts=counts, key=key, encrypted=encrypted)
+    _verify_backup(target, version, expected_counts=counts, expected_digests=digests, key=key,
+                   encrypted=encrypted)
 
 
 def table_counts(connection) -> dict[str, int]:
@@ -446,16 +468,30 @@ def table_counts(connection) -> dict[str, int]:
             for name in names}
 
 
+def table_digests(connection) -> dict[str, str]:
+    """SHA-256 of every table's rows in ``rowid`` order, values with their types: two
+    databases with equal digests hold the same content."""
+    digests = {}
+    for name in table_counts(connection):
+        digest = hashlib.sha256()
+        for row in connection.execute(f'SELECT * FROM "{name}" ORDER BY rowid'):
+            digest.update(repr(tuple(row)).encode("utf-8", "surrogatepass"))
+        digests[name] = digest.hexdigest()
+    return digests
+
+
 def verify_database_file(path: Path, version: int, *, expected_counts: dict[str, int] | None,
+                         expected_digests: dict[str, str] | None = None,
                          key: str | None = None, encrypted: bool | None = None) -> None:
     """Raise ``RuntimeError`` unless ``path`` opens (read-only, with ``key`` when encrypted)
     at ``version``, passes ``integrity_check`` and, when given, has exactly
-    ``expected_counts`` rows in every table."""
+    ``expected_counts`` rows in every table and the content of ``expected_digests``."""
     copy = db_driver.connect(path, read_only=True, key=key, encrypted=encrypted)
     try:
         copied_version = copy.execute("PRAGMA user_version").fetchone()[0]
         check = copy.execute("PRAGMA integrity_check").fetchone()[0]
         counts = table_counts(copy) if expected_counts is not None else None
+        digests = table_digests(copy) if expected_digests is not None and check == "ok" else None
     finally:
         copy.close()
     if copied_version != version or check != "ok":
@@ -465,14 +501,19 @@ def verify_database_file(path: Path, version: int, *, expected_counts: dict[str,
         differing = sorted(name for name in set(counts) | set(expected_counts)
                            if counts.get(name) != expected_counts.get(name))
         raise RuntimeError(f"verification failed (row counts differ in {', '.join(differing)})")
+    if digests is not None and digests != expected_digests:
+        differing = sorted(name for name in set(digests) | set(expected_digests)
+                           if digests.get(name) != expected_digests.get(name))
+        raise RuntimeError(f"verification failed (content differs in {', '.join(differing)})")
 
 
 def _verify_backup(path: Path, version: int, *, expected_counts: dict[str, int] | None = None,
+                   expected_digests: dict[str, str] | None = None,
                    key: str | None = None, encrypted: bool | None = None) -> None:
     """Raise ``RuntimeError`` unless ``path`` is an intact backup copy at ``version``."""
     try:
-        verify_database_file(path, version, expected_counts=expected_counts, key=key,
-                             encrypted=encrypted)
+        verify_database_file(path, version, expected_counts=expected_counts,
+                             expected_digests=expected_digests, key=key, encrypted=encrypted)
     except RuntimeError as exc:
         raise RuntimeError(f"backup {exc}") from None
 

@@ -9,6 +9,7 @@ the Ukrainian labels shown on the page.
 import json
 import re
 
+from app.i18n import UK
 from app.memory.ids import ID_PREFIXES
 from app.memory.map import icons
 from app.memory.map.graph import MemoryGraph, Node
@@ -55,7 +56,7 @@ def hypothesis_search_rows(hits: list[HypothesisHit]) -> list[dict]:
 
 
 # What an id without a short name is called (a record of another incident, a proposal, ...).
-ID_WORD = {"inc": "справа", "obs": "спостереження", "hyp": "гіпотеза", "act": "перевірка",
+ID_WORD = {"inc": "інцидент", "obs": "спостереження", "hyp": "гіпотеза", "act": "перевірка",
            "tr": "результат", "ev": "доказ", "rel": "зв'язок", "kn": "знання", "evt": "подія",
            "msg": "повідомлення", "prop": "пропозиція JULI"}
 RECORD_ID = re.compile(rf"\b({'|'.join(ID_PREFIXES.values())})_[0-9a-f]{{6,32}}\b")
@@ -197,7 +198,7 @@ def short_names(graph: MemoryGraph) -> dict[str, str]:
             counters[node.kind] += 1
             names[node.id] = f"{'A' if node.kind == 'action' else 'E'}{counters[node.kind]}"
         elif node.kind == "incident":
-            names[node.id] = "справа"
+            names[node.id] = "інцидент"
         elif node.kind in ("observation", "observation_group"):
             names[node.id] = "спостереження"
             for member in node.data.get("members", []):
@@ -213,7 +214,8 @@ def short_names(graph: MemoryGraph) -> dict[str, str]:
 def incident_badge(records: IncidentRecords, names: dict[str, str]) -> str:
     """``resolved · причина H1`` (the page draws the status icon before it)."""
     incident = records.incident
-    text = incident.status
+    text = (UK.word("incident_status", "mistake") if incident.opened_by_mistake
+            else incident.status)
     cause = incident.root_cause_hypothesis_id
     if cause and cause in names:
         text += f" · причина {names[cause]}"
@@ -270,7 +272,9 @@ def node_details(graph: MemoryGraph, records: IncidentRecords, node_id: str,
         incident = records.incident
         status = (data.get("statuses") or [incident.status])[-1]   # of the Replay step
         icon = icons.OF_STATUS.get(status)
-        head = f"справа · {status}"
+        if incident.opened_by_mistake and status == "unresolved":
+            status = UK.word("incident_status", "mistake")
+        head = f"інцидент · {status}"
         text = incident.symptom_text
         rows.append(("відкрито", format_time(incident.created_at)))
         if incident.resolution_summary:
@@ -333,6 +337,8 @@ def replay_marks(records: IncidentRecords) -> list[tuple[float, str]]:
 
 
 def memory_totals(summaries: list[IncidentSummary], knowledge: int) -> dict:
+    """The totals of the bottom tiles, without the incidents opened by mistake."""
+    summaries = [item for item in summaries if not item.opened_by_mistake]
     return {
         "cases": len(summaries),
         "resolved": sum(item.status == "resolved" for item in summaries),
