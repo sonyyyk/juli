@@ -97,14 +97,15 @@ def memory_count(path: Path | None = None) -> int | None:
         connection.close()
 
 
-def snapshot_series(rows: list[tuple]) -> dict[str, list[tuple[float, float | None]]]:
-    """(timestamp, cpu, memory, disk) rows -> per-metric (unix seconds, value) points."""
+def snapshot_series(rows: list[dict]) -> dict[str, list[tuple[float, float | None]]]:
+    """Rows of ``load_recent_snapshots`` (dicts) -> per-metric (unix seconds, value) points."""
     series: dict[str, list[tuple[float, float | None]]] = {m: [] for m in NAMES}
-    for timestamp, *values in rows:
-        moment = parse_snapshot_timestamp(timestamp)
+    for row in rows:
+        moment = parse_snapshot_timestamp(row.get("timestamp"))
         if moment is None:
             continue
-        for metric, value in zip(NAMES, values):
+        for metric in NAMES:
+            value = row.get(metric)
             number = value if isinstance(value, (int, float)) and not isinstance(value, bool) \
                 else None
             series[metric].append((moment.timestamp(), number))
@@ -160,7 +161,7 @@ def anomaly_lines(result: dict | None, now: datetime | None = None) -> tuple[str
 
 def collect(result: dict | None, network: tuple[float | None, float | None],
             network_measuring: bool, count: int | None,
-            snapshot_rows: list[tuple], pressure_log: PressureLog,
+            snapshot_rows: list[dict], pressure_log: PressureLog,
             now: datetime | None = None, reduce_motion: bool = False) -> MonitorValues:
     """All values of one refresh. ``result`` is ``run_monitoring_cycle()`` or None."""
     now = now or datetime.now(timezone.utc)

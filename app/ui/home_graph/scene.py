@@ -140,7 +140,7 @@ def css() -> str:
   .hg-text {{ -webkit-line-clamp: 4; }} }}
 .hg-hint {{ position: absolute; width: 24%; transform: translate(-50%, -50%); font-size: 16px;
   line-height: 1.45; opacity: .8; text-align: center; }}
-.hg-strip {{ display: flex; gap: 22px; align-items: center; justify-content: flex-end;
+.hg-strip {{ display: flex; flex-wrap: wrap; gap: 22px; align-items: center; justify-content: flex-end;
   padding: 10px 4px 2px; border-top: 1px solid {rgba(text, 0.1)}; margin-top: 2px; }}
 .hg-vital {{ display: flex; gap: 10px; align-items: center; }}
 .hg-icon {{ width: 68px; }}           /* the iso objects stand about 40 px high */

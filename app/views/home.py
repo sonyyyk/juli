@@ -181,7 +181,7 @@ def cases_panel(cases: list[home_view.Case], closed: list[home_view.Case]) -> No
             new_case_form()
         else:
             with st.container(key="home-new"):
-                st.button(tr("incidents.new"), key="new_case",
+                st.button(tr("incidents.new"), key="new_case", width="stretch",
                           on_click=lambda: st.session_state.update(home_new_case=True))
         if closed:
             with st.expander(tr("incidents.closed", n=len(closed)),
@@ -198,7 +198,8 @@ def case_row(case: home_view.Case) -> None:
     with st.container(key=f"home-row-{case.id}"):
         st.button(f"**{case.title}**  \n{case.status_text}"
                   + (f" · {tr('incidents.testing')}" if case.testing else ""),
-                  key=f"case-{frame_name}-{case.id}", on_click=show_panel, args=("case", case.id))
+                  key=f"case-{frame_name}-{case.id}", on_click=show_panel, args=("case", case.id),
+                  width="stretch")
         action_buttons(case.id, case.title, case.actions, prefix=f"row-{case.id}-")
 
 

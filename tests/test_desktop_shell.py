@@ -89,7 +89,7 @@ def test_window_shows_the_start_page_then_the_dashboard_and_closing_stops_it():
     title, options = webview.created
     assert title == "JULI"
     assert "JULI запускається" in options["html"]
-    assert (options["width"], options["height"], options["min_size"]) == (1400, 900, (900, 600))
+    assert (options["width"], options["height"], options["min_size"]) == (1400, 900, (720, 600))
     assert webview.loaded == [("url", "http://127.0.0.1:5555/")]
     assert webview.started["gui"] == "qt"
     assert webview.started["icon"] == str(shell_webview.WINDOW_ICON_PATH)

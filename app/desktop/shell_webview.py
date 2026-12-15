@@ -26,7 +26,7 @@ START_ANIMATION_PATH = ICONS / "juli-start-anim.html"
 MARK_WIDTH = 320          # px of the mark on the start page
 FADE_MS = 350             # the mark fades into the background before the dashboard opens
 WINDOW_SIZE = (1400, 900)
-MIN_SIZE = (900, 600)
+MIN_SIZE = (720, 600)   # half of a small screen: the pages stack their columns there
 
 # Plays the reference's renderAt(t) once, from 0 to TOTAL, on requestAnimationFrame, then
 # holds the finished mark. juliGo(url) (called by Python once the dashboard is healthy)

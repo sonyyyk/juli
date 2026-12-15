@@ -12,6 +12,7 @@ PANEL_MAX = 410                 # px
 PANEL_SHARE = 32                # % of the width
 CASE_PANEL_MAX = 560            # px: a case with its chat and proposal cards (M5b)
 CASE_PANEL_SHARE = 40           # %
+STACK_BELOW = 1080              # px of the window: the panel and the graph one under the other
 TEXT, GOLD, BG = palette.TEXT, palette.GOLD, palette.BG
 PANEL_BG = palette.SURFACE
 MUTED = 0.72                    # secondary text in the panel (>= 4.5:1, tested)
@@ -78,13 +79,14 @@ CSS = f"""<style>
 [class*="st-key-case-"] button {{ width: 100%; text-align: left; justify-content: flex-start;
   background: {palette.SURFACE2} !important; border: 1px solid {rgba(TEXT, 0.1)} !important;
   border-radius: 14px !important; color: {TEXT} !important; padding: 10px 14px; }}
+[class*="st-key-case-"] button > div {{ width: 100%; justify-content: flex-start; }}
 [class*="st-key-case-testing-"] button {{ border: 1.5px solid {GOLD} !important;
   box-shadow: 0 0 14px {rgba(GOLD, 0.22)}; }}
 [class*="st-key-home-row-"] {{ gap: 6px; }}
-[class*="st-key-row-"] {{ gap: 8px; }}
+[class*="st-key-row-"] {{ gap: 6px !important; }}
 [class*="st-key-row-"] button {{ border-radius: 999px !important; min-height: 34px;
-  padding: 2px 14px; }}
-[class*="st-key-row-"] button p {{ font-size: 15px; }}
+  padding: 2px 10px; }}
+[class*="st-key-row-"] button p {{ font-size: 14.5px; }}
 [class*="st-key-home-row-"] {{ margin-bottom: 6px; }}
 .st-key-home-panel [data-testid="stExpander"] summary p {{ font-size: 15.5px;
   color: {rgba(TEXT, MUTED)}; }}
@@ -126,4 +128,14 @@ CSS = f"""<style>
 .home-mark.testing {{ background: {palette.HYPOTHESIS_STYLE["testing"][0]}; border: 1px solid {palette.HYPOTHESIS_STYLE["testing"][1]}; color: {palette.HYPOTHESIS_STYLE["testing"][2]}; }}
 .home-mark.refuted {{ background: {palette.HYPOTHESIS_STYLE["refuted"][0]}; border: 1px solid {palette.HYPOTHESIS_STYLE["refuted"][1]}; color: {palette.HYPOTHESIS_STYLE["refuted"][2]}; }}
 .home-flash {{ color: {TEXT}; border-left: 3px solid {GOLD}; padding-left: 10px; }}
+/* half a screen and narrower: the panel on top at full width, the graph under it */
+@media (max-width: {STACK_BELOW}px) {{
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-home-panel) {{
+    flex-direction: column; }}
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-home-panel)
+    > [data-testid="stColumn"] {{
+    flex: 0 0 auto !important; width: 100% !important; min-width: 0; }}
+  .st-key-home-panel {{ height: min(620px, calc(100vh - {CONTENT_TOP + 28}px)) !important;
+    min-height: 460px; }}
+}}
 </style>"""

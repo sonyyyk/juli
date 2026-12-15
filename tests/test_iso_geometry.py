@@ -236,8 +236,10 @@ def test_pressure_line_is_kept_only_while_the_page_is_open():
 
 
 def test_snapshot_series_and_anomaly_sentences():
-    rows = [("2026-12-08T09:59:50+00:00", 10.0, 40.0, 57.0), ("bad", 1, 1, 1),
-            ("2026-12-08T10:00:00+00:00", None, 41.0, 57.0)]
+    keys = ("timestamp", "cpu_usage", "memory_usage", "disk_usage")
+    rows = [dict(zip(keys, row)) for row in (
+            ("2026-12-08T09:59:50+00:00", 10.0, 40.0, 57.0), ("bad", 1, 1, 1),
+            ("2026-12-08T10:00:00+00:00", None, 41.0, 57.0))]
     series = iso_data.snapshot_series(rows)
     assert [v for _, v in series["cpu_usage"]] == [10.0, None]
     recent = {"window_minutes": 15, "threshold_anomalies": [

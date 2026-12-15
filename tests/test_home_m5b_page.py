@@ -401,3 +401,12 @@ def test_home_in_english(cpu, repo):
     button(app, "case_close").click().run()
     texts = [b.label for b in app.button] + [a.label for a in app.text_area]
     assert not [text for text in texts if re.search("[А-Яа-яіїєґ]", text)]
+
+
+def test_home_stacks_on_half_a_screen():
+    from app.ui import home_style
+    from app.ui.home_graph import scene
+
+    assert home_style.STACK_BELOW >= 960         # half of a 1920 px screen
+    assert f"@media (max-width: {home_style.STACK_BELOW}px)" in home_style.CSS
+    assert "flex-wrap: wrap" in scene.css()

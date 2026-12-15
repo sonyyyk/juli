@@ -26,7 +26,13 @@ DURATION = 0.8          # seconds of a change
 BREATH_PERIOD, BREATH_SHIFT = 3.0, 0.15
 RECALL_PERIOD = 8.0
 MOTION_FPS = 4          # frames a second of all motion (measured: docs/monitoring_iso_report.md)
-HERO_TOP = 250          # px from the top of the component to the headline (below the glow)
+HERO_TOP = 120          # px from the top of the component to the headline: below the bright
+                        # part of the glow (contrast tested), with the objects still in view
+# The layout follows the width of the scene itself (a container query), not of the screen:
+# up to STACK_BELOW px the five objects stand in one column, each with its name and value
+# beside it. Half of a 1920 px screen is a scene of 870 px, so it is stacked.
+STACK_BELOW = 900
+NARROW_BELOW = 560      # px: the small lines in one column too
 
 LINE, GOLD = palette.ISO_LINE, palette.ISO_ACCENT
 
@@ -90,7 +96,7 @@ def _disk() -> str:
     rx, ry, height = g.DISK_RX, g.DISK_RY, g.DISK_H
     top = oy - height
     return (
-        f'<ellipse class="floor" cx="{ox}" cy="{oy + 20}" rx="{rx + 40}" ry="{ry + 20}"/>'
+        f'<ellipse class="floor" cx="{ox}" cy="{oy + 6}" rx="{rx + 30}" ry="{ry + 12}"/>'
         f'<g class="level">'
         f'<rect id="disk-liquid" class="liquid" x="{ox - rx}" y="{oy}" width="{2 * rx}" height="0"/>'
         f'<ellipse id="disk-bottom" class="liquid" cx="{ox}" cy="{oy}" rx="{rx}" ry="{ry}" opacity="0"/>'
@@ -235,20 +241,21 @@ def css() -> str:
     """Styles of the scene (inside the component's shadow root)."""
     muted = rgba(palette.ISO_TEXT, palette.ISO_MUTED_OPACITY)
     return f"""
-:host {{ display: block; }}
+:host {{ display: block; container-type: inline-size; }}
 .iso-root {{ color: {palette.ISO_TEXT}; font-family: 'IBM Plex Sans', sans-serif;
   padding-top: {HERO_TOP}px; }}
-.hero h1 {{ font-family: Unbounded, sans-serif; font-weight: 500; font-size: 52px;
-  line-height: 1.08; letter-spacing: -0.01em; margin: 0; color: {palette.ISO_TEXT}; }}
+.hero h1 {{ font-family: Unbounded, sans-serif; font-weight: 500;
+  font-size: clamp(30px, 5.6cqi, 52px); line-height: 1.12; letter-spacing: -0.01em; margin: 0;
+  overflow-wrap: break-word; color: {palette.ISO_TEXT}; }}
 .hero p {{ font-size: 19.5px; line-height: 1.5; color: {muted}; margin: 14px 0 0; max-width: 46ch; }}
-.row {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 4px;
+.row {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
   margin-top: 34px; }}
-.item {{ margin: 0; text-align: center; }}
+.item {{ margin: 0; text-align: center; min-width: 0; }}
 .obj {{ width: 100%; height: auto; display: block; overflow: visible; }}
 figcaption {{ margin-top: 2px; }}
 .name {{ display: block; font-size: 16px; color: {muted}; }}
 .value {{ display: block; font-family: Unbounded, sans-serif; font-weight: 500; font-size: 20.5px;
-  margin-top: 6px; color: {palette.ISO_TEXT}; }}
+  margin-top: 6px; color: {palette.ISO_TEXT}; overflow-wrap: break-word; }}
 .value.unknown {{ font-family: 'IBM Plex Sans', sans-serif; font-size: 17px; font-weight: 400; }}
 
 .floor {{ stroke: {LINE}; stroke-opacity: .12; stroke-dasharray: 3 5; fill: none; }}
@@ -285,7 +292,7 @@ figcaption {{ margin-top: 2px; }}
 .status::before {{ content: ""; width: 8px; height: 8px; border-radius: 50%;
   border: 1.5px solid {LINE}; box-sizing: border-box; }}
 .status.live::before {{ background: {GOLD}; border-color: {GOLD}; }}
-.sparks {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 28px; }}
+.sparks {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 28px; }}
 .spark .name {{ font-size: 14.5px; }}
 .spark svg {{ width: 100%; height: 34px; display: block; margin: 6px 0 4px; }}
 .spark .base {{ stroke: {LINE}; stroke-opacity: .12; }}
@@ -293,6 +300,20 @@ figcaption {{ margin-top: 2px; }}
 .spark .value {{ font-size: 16px; margin: 0; }}
 .anomalies {{ margin: 0; padding: 0; list-style: none; font-size: 16px; color: {muted};
   display: grid; gap: 4px; }}
+
+/* half a screen and narrower: one column, the object on the left, its words on the right */
+@container (max-width: {STACK_BELOW}px) {{
+  .row {{ grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 22px; }}
+  .item {{ display: grid; grid-template-columns: clamp(120px, 22cqi, 170px) minmax(0, 1fr);
+    gap: clamp(18px, 5cqi, 44px); align-items: center; text-align: left; padding: 8px 0;
+    border-top: 1px solid {rgba(palette.ISO_LINE, 0.12)}; }}
+  figcaption {{ margin: 0; }}
+  .tag {{ display: none; }}   /* too small here, and the same value stands beside it */
+  .sparks {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+}}
+@container (max-width: {NARROW_BELOW}px) {{
+  .sparks {{ grid-template-columns: minmax(0, 1fr); }}
+}}
 
 /* reduced motion (CSS query or JULI_REDUCE_MOTION): the JS timer does not run; transitions off */
 .still *, .still *::before {{ transition: none !important; }}
