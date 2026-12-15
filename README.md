@@ -48,7 +48,7 @@ The memory layer, the main research subject, is specified in
 and automatic hypothesis status rules work, and the incident chat works from the
 terminal and on the Home page: the local model proposes hypotheses, checks and
 evidence links, code validates them, and only the user accepts them (M5a, M5b;
-schema version 3). Translations of English statements (M5c) are not ready.
+schema version 4). Translations of English statements (M5c) are not ready.
 JULI's general chat does not use memory.
 
 | | What |
@@ -130,12 +130,17 @@ network you must change that file deliberately.
   Інциденти N»**:
   - *Розмова* is the ordinary JULI chat over the monitoring context. It never
     writes to memory.
-  - *Інциденти* lists the open incidents. **«+ Відкрити новий інцидент»** opens
+  - *Інциденти* lists the open incidents, each with the button of its status in
+    its row, and the closed ones in a folded list. **«+ Відкрити новий інцидент»** opens
     one (the same as `incident open`). An incident shows its status, its
     chronology and the buttons of its status: **«Почати розслідування»**,
     **«Закрити…»** (resolved / unresolved, a summary, optionally a supported
-    hypothesis as the cause) and **«Відкрити знову…»** (with a reason). While
-    it is investigated, **«Запитайте JULI про цю справу»** is the incident chat
+    hypothesis as the cause) , **«Відкрити знову…»** (with a reason) and
+    **«Відкритий помилково…»** (with a reason): the incident is closed, marked
+    and hidden from the lists, the counters and the statistics; nothing is
+    deleted, the Memory page shows it with the filter «показати помилкові» and
+    reopening clears the mark. While
+    it is investigated, **«Запитайте JULI про цей інцидент»** is the incident chat
     (M5b): JULI's proposals appear as cards (Гіпотеза / Перевірка / Зв'язок, with
     ✓ / ? / ✗ from the consistency guard for links); **«Прийняти»** makes the
     record (a check runs its read tool only then), **«Відхилити»** asks why.
@@ -146,7 +151,8 @@ network you must change that file deliberately.
 - **Monitoring (Моніторинг).** A dark horizon and five live isometric
   components (CPU, memory, disk, network, JULI's memory), the current state in
   one sentence, and the recent values and PSI below. It refreshes every 10 s;
-  nothing is drawn for a value that is not known. `JULI_REDUCE_MOTION=1` turns
+  nothing is drawn for a value that is not known. On half a screen the five
+  objects stand in one column. `JULI_REDUCE_MOTION=1` turns
   the motion off.
 - **Memory (Пам'ять).** The Memory Map, see [below](#memory-map).
 
@@ -224,6 +230,7 @@ More commands:
 |---|---|
 | `incident list [--status …]` | incidents, optionally by status |
 | `incident close <inc> --unresolved --summary …` | close without a found cause |
+| `incident mistake <inc> --reason …` | close an incident opened by mistake and hide it (`incident list --all` shows it) |
 | `incident reopen <inc> --reason …` | back to `investigating` |
 | `incident check <inc> <tool> --param k=v [--no-payload]` | any read tool; `--no-payload` does not print the stored output |
 | `incident hypothesis list <inc>` | hypotheses with statuses |
@@ -233,7 +240,7 @@ More commands:
 | `incident hypothesis add <inc> "…" --claim top_process:cpu:NAME` | a hypothesis with a structured claim (`top_process:cpu\|memory:NAME`, `resource_above:cpu\|memory\|disk:N`) that the consistency guard can check |
 | `incident link … --override --reason …` | make a link the guard refuses because it contradicts the stored evidence; recorded as `OVERRIDE` |
 | `incident chat <inc> "…"` | one turn of the incident chat (only while investigating): JULI's answer and up to 3 proposals; nothing is applied |
-| `incident proposals <inc> [--all] [--stats]` | pending (or all) proposals; `--stats`: turns, parse results, valid / accepted shares, median latency |
+| `incident proposals <inc> [--all] [--stats]` | pending (or all) proposals; `--stats`: turns, parse results, valid / accepted shares, median latency; `incident proposals --stats` counts all incidents, those opened by mistake are left out and counted separately |
 | `incident accept <prop> [--reason …]` | accept a proposal: the record is made now; a proposed check runs its read tool only now |
 | `incident reject <prop> --reason …` | reject a proposal |
 
@@ -308,6 +315,10 @@ deploy/desktop/install.sh                           # menu entry for this user, 
 .venv/bin/python -m app.desktop                     # or Activities → JULI
 deploy/desktop/uninstall.sh                         # remove the menu entry
 ```
+
+To try a branch before merging it, run `deploy/demo/window.sh` in its checkout:
+the window opens on a separate demo database in `~/juli-demo/<branch>/`; the real
+database is not used.
 
 The icon is the J mark. The source files are in `docs/design/brand/`;
 `assets/icons/` holds the copies the app uses:
@@ -415,6 +426,9 @@ docs/                    specification, plans and reports (mostly in Ukrainian),
 - [`docs/home_v3_report.md`](docs/home_v3_report.md) — the Home page and the
   header; [`docs/monitoring_iso_plan.md`](docs/monitoring_iso_plan.md) — the
   isometric Monitoring page.
+- [`docs/improvements_visual_2026-12-15.md`](docs/improvements_visual_2026-12-15.md) —
+  the changes after the visual test (five packages);
+  [`docs/improvements_1_report.md`](docs/improvements_1_report.md) — packages 1 + 2.
 - [`docs/brand_report.md`](docs/brand_report.md),
   [`docs/design_honey_report.md`](docs/design_honey_report.md) — the brand,
   the J mark and the honey palette.
